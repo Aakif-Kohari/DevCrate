@@ -108,6 +108,13 @@ A ⭐ on the repo genuinely helps — it's how other first-time contributors fin
                 </a>
             </td>
             <td align="center">
+                <a href="https://github.com/harshvardhan60792">
+                    <img src="https://avatars.githubusercontent.com/u/180005726?v=4" width="80;" alt="harshvardhan60792"/>
+                    <br />
+                    <sub><b>Harshvardhan Agrawal</b></sub>
+                </a>
+            </td>
+            <td align="center">
                 <a href="https://github.com/Chirudeva-Reddy">
                     <img src="https://avatars.githubusercontent.com/u/189002530?v=4" width="80;" alt="Chirudeva-Reddy"/>
                     <br />

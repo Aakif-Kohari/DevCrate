@@ -9,6 +9,27 @@ describe('SlugGenerator', () => {
     expect(screen.getByText('creme-brulee')).toBeTruthy()
   })
 
+  it('transliterates letters not covered by accent stripping', () => {
+    render(<SlugGenerator />)
+
+    const cases = [
+      ['Straße', 'strasse'],
+      ['Łódź', 'lodz'],
+      ['Ørsted', 'orsted'],
+    ]
+
+    for (const [input, expected] of cases) {
+      fireEvent.change(screen.getByLabelText('Text'), { target: { value: input } })
+      expect(screen.getByLabelText('Slug').textContent).toBe(expected)
+    }
+  })
+
+  it('supports uppercase forms of the transliterated letters', () => {
+    render(<SlugGenerator />)
+    fireEvent.change(screen.getByLabelText('Text'), { target: { value: 'ẞÆŒØŁĐÞ' } })
+    expect(screen.getByLabelText('Slug').textContent).toBe('ssaeoeoldth')
+  })
+
   it('honours separator and max length without trailing separator', () => {
     render(<SlugGenerator />)
     fireEvent.change(screen.getByLabelText('Text'), {

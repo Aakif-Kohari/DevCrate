@@ -1,4 +1,41 @@
 const DAY_MS = 86_400_000
+const UTC_WEEKDAYS = [
+  'Sunday',
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+  'Friday',
+  'Saturday',
+] as const
+
+export type DateShiftUnit = 'days' | 'weeks'
+
+export function formatUtcDate(date: Date): string {
+  const year = String(date.getUTCFullYear()).padStart(4, '0')
+  const month = String(date.getUTCMonth() + 1).padStart(2, '0')
+  const day = String(date.getUTCDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
+}
+
+export function getTodayUtcDate(now: Date = new Date()): string {
+  return formatUtcDate(now)
+}
+
+export function addDateDuration(startValue: string, amount: number, unit: DateShiftUnit = 'days') {
+  const start = parseDate(startValue)
+  if (!start || !Number.isFinite(amount) || !Number.isInteger(amount)) return null
+
+  const daysOffset = unit === 'weeks' ? amount * 7 : amount
+  const shifted = new Date(start.getTime() + daysOffset * DAY_MS)
+  if (Number.isNaN(shifted.getTime())) return null
+
+  return {
+    date: formatUtcDate(shifted),
+    weekday: UTC_WEEKDAYS[shifted.getUTCDay()],
+    daysOffset,
+  }
+}
 
 function parseDate(value: string): Date | null {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null

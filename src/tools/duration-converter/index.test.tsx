@@ -39,6 +39,7 @@ describe('formatUnitValue', () => {
 
   it('adds thousands separators for large values and uses exponent form at extremes', () => {
     expect(formatUnitValue(86_400_000)).toBe('86,400,000')
+    expect(formatUnitValue(999_999_999_999)).toBe('999,999,999,999')
     expect(formatUnitValue(1e12)).toBe('1e+12')
     expect(formatUnitValue(1e-7)).toBe('1e-7')
     expect(formatUnitValue(0.001 / 604800)).toBe('1.653439e-9')
@@ -59,5 +60,8 @@ describe('formatUnitValue', () => {
     fireEvent.change(screen.getByLabelText('Value'), { target: { value: '1' } })
     expect(screen.getByText('0.016667')).toBeTruthy()
     expect(screen.getByText('1,000')).toBeTruthy()
+
+    fireEvent.change(screen.getByLabelText('Value'), { target: { value: '999999999999' } })
+    expect(screen.getByText('999,999,999,999')).toBeTruthy()
   })
 })

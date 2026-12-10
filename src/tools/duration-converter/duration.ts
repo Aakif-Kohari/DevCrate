@@ -92,8 +92,6 @@ export function formatUnitValue(value: number): string {
     return value.toExponential(6).replace(/\.?0+(e[+-]\d+)$/i, '$1')
   }
 
-  const rounded = Math.round(value * 1_000_000) / 1_000_000
-  if (rounded === 0) return '0'
-
-  return unitGridFormatter.format(rounded)
+  const formatted = unitGridFormatter.format(value)
+  return formatted === '-0' ? '0' : formatted
 }

@@ -8,7 +8,22 @@ function values(input: string) {
 }
 
 describe('CaseConverter', () => {
-  it('converts hello world to all eight cases', () => {
+  it('converts hello world to all twelve cases in order', () => {
+    const results = convertCases('hello world')
+    expect(results.map(({ label }) => label)).toEqual([
+      'camelCase',
+      'PascalCase',
+      'snake_case',
+      'CONSTANT_CASE',
+      'kebab-case',
+      'Title Case',
+      'UPPER CASE',
+      'lower case',
+      'Sentence case',
+      'dot.case',
+      'path/case',
+      'Train-Case',
+    ])
     expect(values('hello world')).toEqual({
       camelCase: 'helloWorld',
       PascalCase: 'HelloWorld',
@@ -18,7 +33,42 @@ describe('CaseConverter', () => {
       'Title Case': 'Hello World',
       'UPPER CASE': 'HELLO WORLD',
       'lower case': 'hello world',
+      'Sentence case': 'Hello world',
+      'dot.case': 'hello.world',
+      'path/case': 'hello/world',
+      'Train-Case': 'Hello-World',
     })
+  })
+
+  it('converts Sentence case, dot.case, path/case, and Train-Case consistently', () => {
+    const multi = values('myHTTPServer config')
+    expect(multi['Sentence case']).toBe('My http server config')
+    expect(multi['dot.case']).toBe('my.http.server.config')
+    expect(multi['path/case']).toBe('my/http/server/config')
+    expect(multi['Train-Case']).toBe('My-Http-Server-Config')
+
+    expect(values('single')['Sentence case']).toBe('Single')
+    expect(values('')['Sentence case']).toBe('')
+    expect(values('')['dot.case']).toBe('')
+    expect(values('')['path/case']).toBe('')
+    expect(values('')['Train-Case']).toBe('')
+  })
+
+  it('copies newly added case results via their Copy buttons', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal('navigator', { clipboard: { writeText } })
+
+    render(<CaseConverter />)
+    fireEvent.change(screen.getByLabelText('Text'), { target: { value: 'hello world' } })
+
+    const copyButtons = screen.getAllByRole('button', { name: 'Copy' })
+    expect(copyButtons).toHaveLength(12)
+
+    fireEvent.click(copyButtons[11])
+    await screen.findByText('Train-Case copied')
+    expect(writeText).toHaveBeenCalledWith('Hello-World')
+
+    vi.unstubAllGlobals()
   })
 
   it('splits camelCase and acronym boundaries', () => {

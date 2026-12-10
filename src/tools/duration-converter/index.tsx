@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { parseDuration, readableDuration } from './duration'
+import { formatUnitValue, parseDuration, readableDuration } from './duration'
 
 const UNIT_SECONDS = {
   milliseconds: 0.001,
@@ -56,7 +56,7 @@ export default function DurationConverter() {
           {Object.entries(UNIT_SECONDS).map(([name, factor]) => (
             <div key={name} className="rounded border border-border bg-muted p-2">
               <dt className="text-xs">{name}</dt>
-              <dd>{seconds / factor}</dd>
+              <dd className="break-all font-mono text-sm">{formatUnitValue(seconds / factor)}</dd>
             </div>
           ))}
         </dl>

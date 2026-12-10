@@ -1,9 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 import UuidGenerator from './index'
-import { generateV4UUID, validateUUID } from './utils'
+import { formatUuidList, generateV4UUID, generateV7UUID, validateUUID } from './utils'
 
 const V4_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+const V7_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 
 describe('UUID Helper Functions', () => {
   it('generateV4UUID produces valid v4 UUIDs matching RFC 4122', () => {
@@ -23,6 +24,32 @@ describe('UUID Helper Functions', () => {
     } finally {
       crypto.randomUUID = originalRandomUUID
     }
+  })
+
+  it('generateV7UUID produces valid RFC 9562 v7 UUIDs with matching timestamp prefix', () => {
+    vi.useFakeTimers()
+    try {
+      const fixedDate = new Date('2026-01-15T12:34:56.789Z')
+      vi.setSystemTime(fixedDate)
+      const expectedHexPrefix = fixedDate.getTime().toString(16).padStart(12, '0')
+
+      const uuid = generateV7UUID()
+      expect(uuid).toMatch(V7_REGEX)
+      expect(uuid.slice(0, 8) + uuid.slice(9, 13)).toBe(expectedHexPrefix)
+
+      const validated = validateUUID(uuid)
+      expect(validated.isValid).toBe(true)
+      expect(validated.version).toContain('Version 7')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('formatUuidList formats newline, JSON array, and SQL IN lists', () => {
+    const sample = ['id-1', 'id-2']
+    expect(formatUuidList(sample, 'lines')).toBe('id-1\nid-2')
+    expect(formatUuidList(sample, 'json')).toBe('[\n  "id-1",\n  "id-2"\n]')
+    expect(formatUuidList(sample, 'sql')).toBe("IN ('id-1', 'id-2')")
   })
 
   it('validateUUID correctly identifies versions and formats', () => {
@@ -190,5 +217,25 @@ describe('UuidGenerator Component', () => {
     // Empty input
     fireEvent.change(validatorInput, { target: { value: '' } })
     expect(screen.getByText(/paste a uuid above to check its validity/i)).toBeTruthy()
+  })
+
+  it('switches to UUID v7 and copies formatted lists for JSON and SQL formats', () => {
+    render(<UuidGenerator />)
+
+    const versionSelect = screen.getByLabelText(/version/i) as HTMLSelectElement
+    fireEvent.change(versionSelect, { target: { value: 'v7' } })
+
+    const listContainer = screen.getByLabelText(/generated uuids/i)
+    const generated = listContainer.querySelector('span')?.textContent?.trim() || ''
+    expect(generated).toMatch(V7_REGEX)
+
+    const formatSelect = screen.getByLabelText(/copy format/i) as HTMLSelectElement
+    fireEvent.change(formatSelect, { target: { value: 'json' } })
+    fireEvent.click(screen.getByRole('button', { name: /copy all/i }))
+    expect(navigator.clipboard.writeText).toHaveBeenCalledWith(JSON.stringify([generated], null, 2))
+
+    fireEvent.change(formatSelect, { target: { value: 'sql' } })
+    fireEvent.click(screen.getByRole('button', { name: /copy all/i }))
+    expect(navigator.clipboard.writeText).toHaveBeenCalledWith(`IN ('${generated}')`)
   })
 })

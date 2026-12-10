@@ -1,7 +1,25 @@
 import { useMemo, useState } from 'react'
 
+const TRANSLITERATIONS: Record<string, string> = {
+  ß: 'ss',
+  ẞ: 'ss',
+  æ: 'ae',
+  Æ: 'ae',
+  œ: 'oe',
+  Œ: 'oe',
+  ø: 'o',
+  Ø: 'o',
+  ł: 'l',
+  Ł: 'l',
+  đ: 'd',
+  Đ: 'd',
+  þ: 'th',
+  Þ: 'th',
+}
+
 function makeSlug(input: string, separator: '-' | '_', maxLength?: number): string {
   let slug = input
+    .replace(/[ßẞæÆœŒøØłŁđĐþÞ]/g, (character) => TRANSLITERATIONS[character])
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()

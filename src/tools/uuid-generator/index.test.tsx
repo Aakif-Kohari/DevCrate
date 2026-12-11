@@ -238,4 +238,16 @@ describe('UuidGenerator Component', () => {
     fireEvent.click(screen.getByRole('button', { name: /copy all/i }))
     expect(navigator.clipboard.writeText).toHaveBeenCalledWith(`IN ('${generated}')`)
   })
+
+  it('resets Copy All feedback back to idle when copy format changes', async () => {
+    render(<UuidGenerator />)
+
+    const copyBtn = screen.getByRole('button', { name: /copy all/i })
+    fireEvent.click(copyBtn)
+    expect(await screen.findByText('Copied!')).toBeTruthy()
+
+    const formatSelect = screen.getByLabelText(/copy format/i) as HTMLSelectElement
+    fireEvent.change(formatSelect, { target: { value: 'json' } })
+    expect(screen.getByRole('button', { name: /copy all/i }).textContent).toContain('Copy All')
+  })
 })

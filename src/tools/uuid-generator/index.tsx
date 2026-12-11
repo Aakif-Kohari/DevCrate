@@ -198,16 +198,27 @@ export default function UuidGenerator() {
               <RefreshCw className="h-4 w-4" />
               Generate
             </button>
-            <select
-              aria-label="Copy format"
-              value={copyFormat}
-              onChange={(e) => setCopyFormat(e.target.value as CopyListFormat)}
-              className="focus-ring rounded-lg border border-border bg-background px-2.5 py-1.5 text-sm text-foreground"
-            >
-              <option value="lines">Newline list</option>
-              <option value="json">JSON array</option>
-              <option value="sql">SQL IN (...)</option>
-            </select>
+            <div className="flex items-center gap-2">
+              <label
+                htmlFor="uuid-copy-format"
+                className="text-sm font-medium text-card-foreground"
+              >
+                Copy format:
+              </label>
+              <select
+                id="uuid-copy-format"
+                value={copyFormat}
+                onChange={(e) => {
+                  setCopyFormat(e.target.value as CopyListFormat)
+                  setCopyAllStatus('idle')
+                }}
+                className="focus-ring rounded-lg border border-border bg-background px-2.5 py-1.5 text-sm text-foreground"
+              >
+                <option value="lines">Newline list</option>
+                <option value="json">JSON array</option>
+                <option value="sql">SQL IN (...)</option>
+              </select>
+            </div>
             <button
               type="button"
               onClick={handleCopyAll}

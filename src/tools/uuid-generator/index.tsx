@@ -1,8 +1,21 @@
 import { useState, useMemo, useCallback } from 'react'
 import { Copy, Check, RefreshCw, CheckCircle2, XCircle } from 'lucide-react'
-import { generateV4UUID, validateUUID } from './utils'
+import {
+  formatUuidList,
+  generateV4UUID,
+  generateV7UUID,
+  validateUUID,
+  type CopyListFormat,
+  type UuidVersion,
+} from './utils'
+
+function createUuid(version: UuidVersion): string {
+  return version === 'v7' ? generateV7UUID() : generateV4UUID()
+}
 
 export default function UuidGenerator() {
+  const [version, setVersion] = useState<UuidVersion>('v4')
+  const [copyFormat, setCopyFormat] = useState<CopyListFormat>('lines')
   const [count, setCount] = useState<number | ''>(1)
   const [uppercase, setUppercase] = useState(false)
   const [removeHyphens, setRemoveHyphens] = useState(false)
@@ -14,18 +27,22 @@ export default function UuidGenerator() {
   const [validatorInput, setValidatorInput] = useState('')
 
   // Seed with initial UUID
-  const [rawUuids, setRawUuids] = useState<string[]>(() => [generateV4UUID()])
+  const [rawUuids, setRawUuids] = useState<string[]>(() => [createUuid('v4')])
 
-  const handleGenerate = useCallback(() => {
-    const validCount = Math.max(1, Math.min(100, typeof count === 'number' ? count : 1))
+  const generateBatch = useCallback((targetVersion: UuidVersion, targetCount: number | '') => {
+    const validCount = Math.max(1, Math.min(100, typeof targetCount === 'number' ? targetCount : 1))
     const next: string[] = []
     for (let i = 0; i < validCount; i++) {
-      next.push(generateV4UUID())
+      next.push(createUuid(targetVersion))
     }
     setRawUuids(next)
     setCopyAllStatus('idle')
     setCopyOneStatus(null)
-  }, [count])
+  }, [])
+
+  const handleGenerate = useCallback(() => {
+    generateBatch(version, count)
+  }, [generateBatch, version, count])
 
   const formattedUuids = useMemo(() => {
     return rawUuids.map((uuid) => {
@@ -42,7 +59,10 @@ export default function UuidGenerator() {
     })
   }, [rawUuids, uppercase, removeHyphens])
 
-  const allUuidsText = useMemo(() => formattedUuids.join('\n'), [formattedUuids])
+  const allUuidsText = useMemo(
+    () => formatUuidList(formattedUuids, copyFormat),
+    [formattedUuids, copyFormat],
+  )
 
   const copyToClipboard = async (text: string) => {
     if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
@@ -92,10 +112,29 @@ export default function UuidGenerator() {
       {/* Generator Section */}
       <section className="rounded-xl border border-border bg-card p-4 sm:p-6">
         <h2 className="mb-4 text-base font-semibold text-card-foreground sm:text-lg">
-          Generate UUIDs (v4)
+          Generate UUIDs ({version})
         </h2>
 
         <div className="mb-6 flex flex-wrap items-center gap-4 sm:gap-6">
+          <div className="flex items-center gap-2">
+            <label htmlFor="uuid-version" className="text-sm font-medium text-card-foreground">
+              Version:
+            </label>
+            <select
+              id="uuid-version"
+              value={version}
+              onChange={(e) => {
+                const nextVersion = e.target.value as UuidVersion
+                setVersion(nextVersion)
+                generateBatch(nextVersion, count)
+              }}
+              className="focus-ring rounded-md border border-border bg-background px-3 py-1.5 text-sm text-foreground"
+            >
+              <option value="v4">UUID v4 (random)</option>
+              <option value="v7">UUID v7 (timestamp)</option>
+            </select>
+          </div>
+
           <div className="flex items-center gap-2">
             <label htmlFor="uuid-count" className="text-sm font-medium text-card-foreground">
               Quantity:
@@ -150,7 +189,7 @@ export default function UuidGenerator() {
             Remove hyphens
           </label>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={handleGenerate}
@@ -159,6 +198,27 @@ export default function UuidGenerator() {
               <RefreshCw className="h-4 w-4" />
               Generate
             </button>
+            <div className="flex items-center gap-2">
+              <label
+                htmlFor="uuid-copy-format"
+                className="text-sm font-medium text-card-foreground"
+              >
+                Copy format:
+              </label>
+              <select
+                id="uuid-copy-format"
+                value={copyFormat}
+                onChange={(e) => {
+                  setCopyFormat(e.target.value as CopyListFormat)
+                  setCopyAllStatus('idle')
+                }}
+                className="focus-ring rounded-lg border border-border bg-background px-2.5 py-1.5 text-sm text-foreground"
+              >
+                <option value="lines">Newline list</option>
+                <option value="json">JSON array</option>
+                <option value="sql">SQL IN (...)</option>
+              </select>
+            </div>
             <button
               type="button"
               onClick={handleCopyAll}

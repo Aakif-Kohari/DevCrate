@@ -1,3 +1,59 @@
+export type UuidVersion = 'v4' | 'v7'
+export type CopyListFormat = 'lines' | 'json' | 'sql'
+
+function fillRandomBytes(bytes: Uint8Array, start = 0): void {
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    const slice = bytes.subarray(start)
+    crypto.getRandomValues(slice)
+    return
+  }
+  for (let i = start; i < bytes.length; i++) {
+    bytes[i] = Math.floor(Math.random() * 256)
+  }
+}
+
+function bytesToUuid(bytes: Uint8Array): string {
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`
+}
+
+/**
+ * Generates an RFC 9562 version 7 UUID using a 48-bit millisecond Unix timestamp
+ * followed by version `7`, variant `10`, and cryptographic random bits.
+ */
+export function generateV7UUID(): string {
+  const bytes = new Uint8Array(16)
+  const timestamp = BigInt(Date.now())
+
+  bytes[0] = Number((timestamp >> 40n) & 0xffn)
+  bytes[1] = Number((timestamp >> 32n) & 0xffn)
+  bytes[2] = Number((timestamp >> 24n) & 0xffn)
+  bytes[3] = Number((timestamp >> 16n) & 0xffn)
+  bytes[4] = Number((timestamp >> 8n) & 0xffn)
+  bytes[5] = Number(timestamp & 0xffn)
+
+  fillRandomBytes(bytes, 6)
+  bytes[6] = (bytes[6] & 0x0f) | 0x70 // Version 7
+  bytes[8] = (bytes[8] & 0x3f) | 0x80 // Variant 10xx (RFC 9562)
+
+  return bytesToUuid(bytes)
+}
+
+/**
+ * Formats a list of UUID strings for bulk copying.
+ */
+export function formatUuidList(uuids: string[], format: CopyListFormat): string {
+  switch (format) {
+    case 'json':
+      return JSON.stringify(uuids, null, 2)
+    case 'sql':
+      return `IN (${uuids.map((u) => `'${u}'`).join(', ')})`
+    case 'lines':
+    default:
+      return uuids.join('\n')
+  }
+}
+
 /**
  * Generates a random RFC 4122 version 4 UUID string.
  * Uses `crypto.randomUUID()` when available, falling back to `crypto.getRandomValues()`

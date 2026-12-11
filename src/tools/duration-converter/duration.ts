@@ -77,3 +77,21 @@ export function readableDuration(totalSeconds: number): string {
 
   return sign + (text || '0s')
 }
+
+const unitGridFormatter = new Intl.NumberFormat('en-US', {
+  maximumFractionDigits: 6,
+})
+
+/** Format a converted unit quantity cleanly for display in the unit grid. */
+export function formatUnitValue(value: number): string {
+  if (!Number.isFinite(value)) return String(value)
+  if (value === 0) return '0'
+
+  const abs = Math.abs(value)
+  if (abs < 1e-6 || abs >= 1e12) {
+    return value.toExponential(6).replace(/\.?0+(e[+-]\d+)$/i, '$1')
+  }
+
+  const formatted = unitGridFormatter.format(value)
+  return formatted === '-0' ? '0' : formatted
+}

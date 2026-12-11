@@ -182,7 +182,7 @@ export default function DateDifferenceCalculator() {
               </select>
             </div>
           </div>
-          {addResult && (
+          {addResult ? (
             <div className="rounded-lg border border-border bg-muted p-4" aria-live="polite">
               <p className="font-medium">
                 {addResult.date} ({addResult.weekday})
@@ -192,6 +192,8 @@ export default function DateDifferenceCalculator() {
                 {addResult.daysOffset >= 0 ? `+${addResult.daysOffset}` : addResult.daysOffset} days
               </p>
             </div>
+          ) : (
+            <p className="text-sm text-muted-foreground">Enter a valid date and a whole number.</p>
           )}
         </>
       )}

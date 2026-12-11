@@ -29,6 +29,8 @@ export function addDateDuration(startValue: string, amount: number, unit: DateSh
   const daysOffset = unit === 'weeks' ? amount * 7 : amount
   const shifted = new Date(start.getTime() + daysOffset * DAY_MS)
   if (Number.isNaN(shifted.getTime())) return null
+  const shiftedYear = shifted.getUTCFullYear()
+  if (shiftedYear < 0 || shiftedYear > 9999) return null
 
   return {
     date: formatUtcDate(shifted),

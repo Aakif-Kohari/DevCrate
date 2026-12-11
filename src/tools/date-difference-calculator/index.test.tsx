@@ -112,10 +112,12 @@ describe('dateDifference', () => {
     })
   })
 
-  it('rejects invalid start dates or non-integer offsets in Add / Subtract', () => {
+  it('rejects invalid start dates, non-integer offsets, or out-of-range years in Add / Subtract', () => {
     expect(addDateDuration('2024-02-31', 5, 'days')).toBeNull()
     expect(addDateDuration('2024-02-28', Number.NaN, 'days')).toBeNull()
     expect(addDateDuration('2024-02-28', 1.5, 'days')).toBeNull()
+    expect(addDateDuration('0100-01-01', -36526, 'days')).toBeNull()
+    expect(addDateDuration('9999-12-31', 1, 'days')).toBeNull()
   })
 
   it('fills Today buttons in both modes and toggles between Difference and Add / Subtract', () => {
@@ -146,5 +148,8 @@ describe('dateDifference', () => {
     fireEvent.change(screen.getByLabelText('Amount'), { target: { value: '-1' } })
     fireEvent.change(screen.getByLabelText('Unit'), { target: { value: 'weeks' } })
     expect(screen.getByText('2024-02-23 (Friday)').textContent).toBe('2024-02-23 (Friday)')
+
+    fireEvent.change(screen.getByLabelText('Amount'), { target: { value: '1.5' } })
+    expect(screen.getByText(/enter a valid date and a whole number/i)).toBeTruthy()
   })
 })

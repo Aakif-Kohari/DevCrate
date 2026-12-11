@@ -41,7 +41,10 @@ export default function JsonFormatter() {
             id="json-formatter-indent"
             value={indent}
             disabled={minify}
-            onChange={(e) => setIndent(e.target.value as IndentOption)}
+            onChange={(e) => {
+              setIndent(e.target.value as IndentOption)
+              setCopyStatus('')
+            }}
             className="focus-ring rounded border border-border bg-background px-2.5 py-1 text-sm disabled:opacity-50"
           >
             <option value="2">2 spaces</option>
@@ -54,7 +57,10 @@ export default function JsonFormatter() {
           <input
             type="checkbox"
             checked={minify}
-            onChange={(e) => setMinify(e.target.checked)}
+            onChange={(e) => {
+              setMinify(e.target.checked)
+              setCopyStatus('')
+            }}
             className="focus-ring h-4 w-4 rounded border-border"
           />
           Minify
@@ -64,7 +70,10 @@ export default function JsonFormatter() {
           <input
             type="checkbox"
             checked={sortKeys}
-            onChange={(e) => setSortKeys(e.target.checked)}
+            onChange={(e) => {
+              setSortKeys(e.target.checked)
+              setCopyStatus('')
+            }}
             className="focus-ring h-4 w-4 rounded border-border"
           />
           Sort keys

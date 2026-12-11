@@ -18,7 +18,7 @@ export function sortKeysDeep(value: unknown): unknown {
   }
   if (value !== null && typeof value === 'object') {
     const record = value as Record<string, unknown>
-    const sorted: Record<string, unknown> = {}
+    const sorted = Object.create(null) as Record<string, unknown>
     for (const key of Object.keys(record).sort()) {
       sorted[key] = sortKeysDeep(record[key])
     }

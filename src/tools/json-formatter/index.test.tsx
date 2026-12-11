@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 import JsonFormatter from './index'
-import { formatJsonError } from './format'
+import { formatJson, formatJsonError } from './format'
 
 // A reference test for the reference tool — copy this shape when you add
 // tests for a new tool (see docs/ADDING_A_TOOL.md).
@@ -58,6 +58,53 @@ describe('JsonFormatter', () => {
     vi.stubGlobal('navigator', {})
     fireEvent.click(screen.getByRole('button', { name: 'Copy' }))
     await screen.findByText(/clipboard is unavailable/i)
+
+    vi.unstubAllGlobals()
+  })
+
+  it('preserves __proto__ own keys at top level and inside arrays when sorting keys', () => {
+    const topLevel = formatJson('{"__proto__":{"x":1},"a":2}', {
+      indent: '2',
+      minify: true,
+      sortKeys: true,
+    })
+    expect(topLevel).toEqual({
+      formatted: '{"__proto__":{"x":1},"a":2}',
+      error: null,
+    })
+
+    const nestedArray = formatJson('[{"z":1,"__proto__":{"b":2,"a":1}}]', {
+      indent: '2',
+      minify: true,
+      sortKeys: true,
+    })
+    expect(nestedArray).toEqual({
+      formatted: '[{"__proto__":{"a":1,"b":2},"z":1}]',
+      error: null,
+    })
+  })
+
+  it('clears copy status when indent, minify, or sort keys changes', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal('navigator', { clipboard: { writeText } })
+
+    render(<JsonFormatter />)
+    fireEvent.change(screen.getByPlaceholderText(/paste/i), { target: { value: '{"b":1,"a":2}' } })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }))
+    await screen.findByText(/copied formatted json/i)
+    fireEvent.change(screen.getByLabelText(/indent/i), { target: { value: '4' } })
+    expect(screen.queryByText(/copied formatted json/i)).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }))
+    await screen.findByText(/copied formatted json/i)
+    fireEvent.click(screen.getByLabelText(/sort keys/i))
+    expect(screen.queryByText(/copied formatted json/i)).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }))
+    await screen.findByText(/copied formatted json/i)
+    fireEvent.click(screen.getByLabelText(/minify/i))
+    expect(screen.queryByText(/copied formatted json/i)).toBeNull()
 
     vi.unstubAllGlobals()
   })

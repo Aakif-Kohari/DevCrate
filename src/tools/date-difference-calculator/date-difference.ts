@@ -39,10 +39,16 @@ export function addDateDuration(startValue: string, amount: number, unit: DateSh
   }
 }
 
+function makeUtcDate(year: number, monthIndex: number, day: number): Date {
+  const date = new Date(0)
+  date.setUTCFullYear(year, monthIndex, day)
+  return date
+}
+
 function parseDate(value: string): Date | null {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null
   const [year, month, day] = value.split('-').map(Number)
-  const date = new Date(Date.UTC(year, month - 1, day))
+  const date = makeUtcDate(year, month - 1, day)
   return date.getUTCFullYear() === year &&
     date.getUTCMonth() === month - 1 &&
     date.getUTCDate() === day
@@ -54,8 +60,8 @@ function addMonthsClamped(date: Date, months: number): Date {
   const targetMonth = date.getUTCMonth() + months
   const year = date.getUTCFullYear() + Math.floor(targetMonth / 12)
   const month = ((targetMonth % 12) + 12) % 12
-  const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate()
-  return new Date(Date.UTC(year, month, Math.min(date.getUTCDate(), lastDay)))
+  const lastDay = makeUtcDate(year, month + 1, 0).getUTCDate()
+  return makeUtcDate(year, month, Math.min(date.getUTCDate(), lastDay))
 }
 
 function businessDays(start: Date, end: Date, inclusive: boolean): number {

@@ -112,10 +112,16 @@ describe('dateDifference', () => {
     })
   })
 
-  it('rejects invalid start dates, non-integer offsets, or out-of-range years in Add / Subtract', () => {
+  it('preserves early UTC years below 0100 while validating invalid dates and out-of-range years', () => {
+    expect(addDateDuration('0099-12-31', 1, 'days')).toEqual({
+      date: '0100-01-01',
+      weekday: 'Friday',
+      daysOffset: 1,
+    })
     expect(addDateDuration('2024-02-31', 5, 'days')).toBeNull()
     expect(addDateDuration('2024-02-28', Number.NaN, 'days')).toBeNull()
     expect(addDateDuration('2024-02-28', 1.5, 'days')).toBeNull()
+    expect(addDateDuration('0000-01-01', -1, 'days')).toBeNull()
     expect(addDateDuration('0100-01-01', -36526, 'days')).toBeNull()
     expect(addDateDuration('9999-12-31', 1, 'days')).toBeNull()
   })

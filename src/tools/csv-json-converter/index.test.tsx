@@ -1,9 +1,13 @@
-import { describe, expect, it } from 'vitest'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import CsvJsonConverter from './index'
 import { csvToJson, jsonToCsv, parseCsv } from './parser'
 
 describe('CsvJsonConverter', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
   it('parses quoted commas, escaped quotes, and newlines inside quotes', () => {
     const rows = parseCsv('name,note\nAlice,"hello, ""world"""\nBob,"line 1\nline 2"', ',')
 
@@ -61,5 +65,109 @@ describe('CsvJsonConverter', () => {
     expect(screen.getByText('CSV output')).toBeTruthy()
     const output = screen.getByLabelText('CSV output', { selector: 'pre' })
     expect(output.textContent).toBe('a,b\n"x,y",z')
+  })
+
+  it('loads an uploaded file via FileReader and warns when file exceeds 5 MB', () => {
+    const readAsTextCalls: string[] = []
+    class MockFileReader {
+      result: string | ArrayBuffer | null = null
+      onload: (() => void) | null = null
+      onerror: (() => void) | null = null
+      readAsText(file: File) {
+        readAsTextCalls.push(file.name)
+        this.result = 'name,role\nAlice,admin'
+        this.onload?.()
+      }
+    }
+    vi.stubGlobal('FileReader', MockFileReader)
+
+    render(<CsvJsonConverter />)
+    const fileInput = screen.getByLabelText(/upload csv, json, or text file/i) as HTMLInputElement
+    expect(fileInput.getAttribute('accept')).toBe('.csv,.json,.txt')
+
+    const smallFile = new File(['name,role\nAlice,admin'], 'sample.csv', { type: 'text/csv' })
+    fireEvent.change(fileInput, { target: { files: [smallFile] } })
+
+    expect(readAsTextCalls).toEqual(['sample.csv'])
+    expect((screen.getByLabelText('CSV input') as HTMLTextAreaElement).value).toBe(
+      'name,role\nAlice,admin',
+    )
+    expect(screen.queryByText(/over 5 mb/i)).toBeNull()
+
+    const largeFile = new File(['x'], 'large.csv', { type: 'text/csv' })
+    Object.defineProperty(largeFile, 'size', { value: 5 * 1024 * 1024 + 1 })
+    fireEvent.change(fileInput, { target: { files: [largeFile] } })
+
+    expect(screen.getByRole('status').textContent).toMatch(/over 5 mb/i)
+  })
+
+  it('copies converted output and handles unavailable clipboard cleanly', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    })
+
+    render(<CsvJsonConverter />)
+    fireEvent.change(screen.getByLabelText('CSV input'), {
+      target: { value: 'name\nAlice' },
+    })
+
+    const copyButton = screen.getByRole('button', { name: 'Copy' })
+    fireEvent.click(copyButton)
+
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalledWith('[\n  {\n    "name": "Alice"\n  }\n]')
+      expect(screen.getByRole('button', { name: 'Copied!' })).toBeTruthy()
+    })
+
+    Object.defineProperty(navigator, 'clipboard', {
+      value: undefined,
+      configurable: true,
+    })
+    fireEvent.change(screen.getByLabelText('CSV input'), {
+      target: { value: 'name\nBob' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }))
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Clipboard unavailable' })).toBeTruthy()
+    })
+  })
+
+  it('downloads converted output as converted.json or converted.csv', () => {
+    const createObjectURL = vi.fn(() => 'blob:mock-url')
+    const revokeObjectURL = vi.fn()
+    vi.stubGlobal('URL', { ...URL, createObjectURL, revokeObjectURL })
+    const anchorClick = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    const originalCreateElement = document.createElement.bind(document)
+    const createdLinks: HTMLAnchorElement[] = []
+    vi.spyOn(document, 'createElement').mockImplementation((tagName: string) => {
+      const element = originalCreateElement(tagName)
+      if (tagName.toLowerCase() === 'a') {
+        createdLinks.push(element as HTMLAnchorElement)
+      }
+      return element
+    })
+
+    render(<CsvJsonConverter />)
+    fireEvent.change(screen.getByLabelText('CSV input'), {
+      target: { value: 'name\nAlice' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Download' }))
+
+    expect(createObjectURL).toHaveBeenCalledTimes(1)
+    expect(createdLinks[0].download).toBe('converted.json')
+    expect(anchorClick).toHaveBeenCalledTimes(1)
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:mock-url')
+
+    fireEvent.click(screen.getByRole('button', { name: 'JSON to CSV' }))
+    fireEvent.change(screen.getByLabelText('JSON input'), {
+      target: { value: '[{"name":"Alice"}]' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Download' }))
+
+    expect(createdLinks[1].download).toBe('converted.csv')
+    expect(revokeObjectURL).toHaveBeenCalledTimes(2)
   })
 })

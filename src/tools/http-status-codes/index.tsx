@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 
 type StatusClass = '1xx' | '2xx' | '3xx' | '4xx' | '5xx'
 type StatusFilter = 'all' | StatusClass
@@ -300,6 +300,7 @@ const statusCodes: StatusCode[] = [
 ]
 
 const filters: StatusFilter[] = ['all', '1xx', '2xx', '3xx', '4xx', '5xx']
+const UNDOCUMENTED_MDN_CODES = new Set([305, 306])
 
 function getStatusClass(code: number): StatusClass {
   return `${Math.floor(code / 100)}xx` as StatusClass
@@ -308,6 +309,39 @@ function getStatusClass(code: number): StatusClass {
 export default function HttpStatusCodes() {
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<StatusFilter>('all')
+  const [copiedCode, setCopiedCode] = useState<number | null>(null)
+  const copyRequestIdRef = useRef(0)
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current)
+      }
+    }
+  }, [])
+
+  const handleCopyCode = async (code: number) => {
+    const requestId = ++copyRequestIdRef.current
+    try {
+      if (!navigator.clipboard?.writeText) return
+      await navigator.clipboard.writeText(String(code))
+      if (copyRequestIdRef.current !== requestId) return
+      setCopiedCode(code)
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current)
+      }
+      copyTimerRef.current = setTimeout(() => {
+        if (copyRequestIdRef.current === requestId) {
+          setCopiedCode(null)
+        }
+      }, 2000)
+    } catch {
+      if (copyRequestIdRef.current === requestId) {
+        setCopiedCode(null)
+      }
+    }
+  }
 
   const visibleCodes = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase()
@@ -370,17 +404,41 @@ export default function HttpStatusCodes() {
         <ul className="grid grid-cols-1 gap-3 md:grid-cols-2">
           {visibleCodes.map(({ code, name, description }) => (
             <li key={code}>
-              <article className="h-full rounded-lg border border-border bg-card p-4">
-                <div className="mb-2 flex items-center gap-2">
-                  <span className="font-mono text-lg font-semibold text-card-foreground">
-                    {code}
-                  </span>
-                  <span className="rounded bg-muted px-2 py-0.5 text-xs text-muted-foreground">
-                    {getStatusClass(code)}
-                  </span>
+              <article className="flex h-full flex-col justify-between rounded-lg border border-border bg-card p-4">
+                <div>
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-lg font-semibold text-card-foreground">
+                        {code}
+                      </span>
+                      <span className="rounded bg-muted px-2 py-0.5 text-xs text-muted-foreground">
+                        {getStatusClass(code)}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyCode(code)}
+                      aria-label={`Copy status code ${code}`}
+                      className="focus-ring rounded border border-border px-2 py-0.5 text-xs font-medium text-card-foreground hover:bg-muted"
+                    >
+                      {copiedCode === code ? 'Copied!' : 'Copy'}
+                    </button>
+                  </div>
+                  <h2 className="font-medium text-card-foreground">{name}</h2>
+                  <p className="mt-1 text-sm text-muted-foreground">{description}</p>
                 </div>
-                <h2 className="font-medium text-card-foreground">{name}</h2>
-                <p className="mt-1 text-sm text-muted-foreground">{description}</p>
+                {!UNDOCUMENTED_MDN_CODES.has(code) && (
+                  <div className="mt-3">
+                    <a
+                      href={`https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/${code}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="focus-ring inline-block text-xs font-medium text-primary underline underline-offset-4 hover:opacity-80"
+                    >
+                      Learn more
+                    </a>
+                  </div>
+                )}
               </article>
             </li>
           ))}

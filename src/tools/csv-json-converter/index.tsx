@@ -1,13 +1,36 @@
-import { useMemo, useState } from 'react'
+import { type ChangeEvent, useEffect, useMemo, useRef, useState } from 'react'
 import { csvToJson, jsonToCsv, type Delimiter } from './parser'
 
 type Direction = 'csv-to-json' | 'json-to-csv'
+type CopyStatus = 'idle' | 'copied' | 'unavailable'
+interface CopyFeedback {
+  status: Exclude<CopyStatus, 'idle'>
+  output: string
+  direction: Direction
+}
+
+const LARGE_FILE_BYTES = 5 * 1024 * 1024
 
 export default function CsvJsonConverter() {
   const [direction, setDirection] = useState<Direction>('csv-to-json')
   const [input, setInput] = useState('')
   const [delimiter, setDelimiter] = useState<Delimiter>(',')
   const [firstRowHeader, setFirstRowHeader] = useState(true)
+  const [copyFeedback, setCopyFeedback] = useState<CopyFeedback | null>(null)
+  const [fileWarning, setFileWarning] = useState<string | null>(null)
+  const [fileError, setFileError] = useState<string | null>(null)
+
+  const copyRequestIdRef = useRef(0)
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const fileRequestIdRef = useRef(0)
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current)
+      }
+    }
+  }, [])
 
   const { output, error } = useMemo(() => {
     if (!input.trim()) return { output: '', error: null as string | null }
@@ -26,6 +49,111 @@ export default function CsvJsonConverter() {
 
   const inputLabel = direction === 'csv-to-json' ? 'CSV input' : 'JSON input'
   const outputLabel = direction === 'csv-to-json' ? 'JSON output' : 'CSV output'
+  const downloadFilename = direction === 'csv-to-json' ? 'converted.json' : 'converted.csv'
+  const canExportOutput = Boolean(output) && !error
+  const copyStatus: CopyStatus =
+    copyFeedback && copyFeedback.output === output && copyFeedback.direction === direction
+      ? copyFeedback.status
+      : 'idle'
+
+  const resetCopyFeedback = () => {
+    copyRequestIdRef.current += 1
+    setCopyFeedback(null)
+    if (copyTimerRef.current) {
+      clearTimeout(copyTimerRef.current)
+      copyTimerRef.current = null
+    }
+  }
+
+  const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0]
+    if (!file) return
+
+    const requestId = ++fileRequestIdRef.current
+    resetCopyFeedback()
+    setFileError(null)
+    if (file.size > LARGE_FILE_BYTES) {
+      const sizeMb = (file.size / (1024 * 1024)).toFixed(1)
+      setFileWarning(
+        `Large file (${sizeMb} MB): converting files over 5 MB in the browser may be slow.`,
+      )
+    } else {
+      setFileWarning(null)
+    }
+
+    const reader = new FileReader()
+    reader.onload = () => {
+      if (fileRequestIdRef.current !== requestId) return
+      if (typeof reader.result === 'string') {
+        setInput(reader.result)
+      }
+    }
+    reader.onerror = () => {
+      if (fileRequestIdRef.current !== requestId) return
+      setFileError('Could not read the selected file.')
+    }
+    reader.readAsText(file)
+  }
+
+  const handleCopy = async () => {
+    if (!canExportOutput) return
+    const requestId = ++copyRequestIdRef.current
+    const snapshot = output
+    const snapshotDirection = direction
+    try {
+      if (!navigator.clipboard?.writeText) {
+        if (copyRequestIdRef.current === requestId) {
+          setCopyFeedback({
+            status: 'unavailable',
+            output: snapshot,
+            direction: snapshotDirection,
+          })
+        }
+        return
+      }
+      await navigator.clipboard.writeText(snapshot)
+      if (copyRequestIdRef.current !== requestId) return
+      setCopyFeedback({
+        status: 'copied',
+        output: snapshot,
+        direction: snapshotDirection,
+      })
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current)
+      }
+      copyTimerRef.current = setTimeout(() => {
+        if (copyRequestIdRef.current === requestId) {
+          setCopyFeedback(null)
+        }
+      }, 2000)
+    } catch {
+      if (copyRequestIdRef.current === requestId) {
+        setCopyFeedback({
+          status: 'unavailable',
+          output: snapshot,
+          direction: snapshotDirection,
+        })
+      }
+    }
+  }
+
+  const handleDownload = () => {
+    if (!canExportOutput || typeof URL.createObjectURL !== 'function') return
+    const mimeType =
+      direction === 'csv-to-json' ? 'application/json;charset=utf-8' : 'text/csv;charset=utf-8'
+    const blob = new Blob([output], { type: mimeType })
+    const url = URL.createObjectURL(blob)
+    try {
+      const link = document.createElement('a')
+      link.href = url
+      link.download = downloadFilename
+      document.body.appendChild(link)
+      link.click()
+      document.body.removeChild(link)
+    } finally {
+      URL.revokeObjectURL(url)
+    }
+  }
 
   return (
     <section className="space-y-4" aria-label="CSV and JSON converter">
@@ -90,6 +218,32 @@ export default function CsvJsonConverter() {
         become empty cells.
       </p>
 
+      <div>
+        <label htmlFor="csv-json-file" className="mb-1 block text-sm font-medium">
+          Upload CSV, JSON, or text file
+        </label>
+        <input
+          id="csv-json-file"
+          type="file"
+          accept=".csv,.json,.txt"
+          onChange={handleFileChange}
+          className="focus-ring block w-full text-sm text-muted-foreground file:mr-3 file:rounded-lg file:border file:border-border file:bg-card file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-card-foreground hover:file:bg-muted"
+        />
+        {fileWarning ? (
+          <p
+            role="status"
+            className="mt-2 rounded-lg border border-border bg-muted px-3 py-2 text-sm text-card-foreground"
+          >
+            {fileWarning}
+          </p>
+        ) : null}
+        {fileError ? (
+          <p role="status" className="mt-2 text-sm text-destructive">
+            {fileError}
+          </p>
+        ) : null}
+      </div>
+
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <div>
           <label htmlFor="csv-json-input" className="mb-1 block text-sm font-medium">
@@ -104,14 +258,45 @@ export default function CsvJsonConverter() {
                 : '[{"name":"Alice","note":"hello, world"}]'
             }
             value={input}
-            onChange={(event) => setInput(event.target.value)}
+            onChange={(event) => {
+              resetCopyFeedback()
+              setInput(event.target.value)
+              if (!event.target.value) {
+                setFileWarning(null)
+                setFileError(null)
+              }
+            }}
           />
         </div>
 
         <div>
-          <label id="csv-json-output-label" className="mb-1 block text-sm font-medium">
-            {error ? 'Error' : outputLabel}
-          </label>
+          <div className="mb-1 flex items-center justify-between gap-2">
+            <label id="csv-json-output-label" className="block text-sm font-medium">
+              {error ? 'Error' : outputLabel}
+            </label>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void handleCopy()}
+                disabled={!canExportOutput}
+                className="focus-ring rounded-lg border border-border bg-card px-2.5 py-1 text-xs font-medium text-card-foreground hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {copyStatus === 'copied'
+                  ? 'Copied!'
+                  : copyStatus === 'unavailable'
+                    ? 'Clipboard unavailable'
+                    : 'Copy'}
+              </button>
+              <button
+                type="button"
+                onClick={handleDownload}
+                disabled={!canExportOutput}
+                className="focus-ring rounded-lg border border-border bg-card px-2.5 py-1 text-xs font-medium text-card-foreground hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                Download
+              </button>
+            </div>
+          </div>
           {error ? (
             <div
               role="status"

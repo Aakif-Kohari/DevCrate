@@ -89,10 +89,18 @@ describe('CsvJsonConverter', () => {
     fireEvent.change(fileInput, { target: { files: [smallFile] } })
 
     expect(readAsTextCalls).toEqual(['sample.csv'])
+    expect(fileInput.value).toBe('')
     expect((screen.getByLabelText('CSV input') as HTMLTextAreaElement).value).toBe(
       'name,role\nAlice,admin',
     )
     expect(screen.queryByText(/over 5 mb/i)).toBeNull()
+
+    fireEvent.change(screen.getByLabelText('CSV input'), { target: { value: '' } })
+    fireEvent.change(fileInput, { target: { files: [smallFile] } })
+    expect(readAsTextCalls).toEqual(['sample.csv', 'sample.csv'])
+    expect((screen.getByLabelText('CSV input') as HTMLTextAreaElement).value).toBe(
+      'name,role\nAlice,admin',
+    )
 
     const largeFile = new File(['x'], 'large.csv', { type: 'text/csv' })
     Object.defineProperty(largeFile, 'size', { value: 5 * 1024 * 1024 + 1 })

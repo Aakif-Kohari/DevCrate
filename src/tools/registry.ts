@@ -17,6 +17,10 @@ import durationConverterMeta from './duration-converter/meta'
 import DurationConverter from './duration-converter'
 import textBinaryHexMeta from './text-binary-hex/meta'
 import TextBinaryHex from './text-binary-hex'
+import jsonStringEscapeMeta from './json-string-escape/meta'
+import JsonStringEscape from './json-string-escape'
+import numberBaseConverterMeta from './number-base-converter/meta'
+import NumberBaseConverter from './number-base-converter'
 import dateDifferenceMeta from './date-difference-calculator/meta'
 import DateDifferenceCalculator from './date-difference-calculator'
 import wordCounterMeta from './word-counter/meta'
@@ -65,6 +69,8 @@ export interface ToolEntry {
 export const toolRegistry: ToolEntry[] = [
   // <-- new tools are registered below this line, one per PR -->
   { meta: textBinaryHexMeta, Component: TextBinaryHex },
+  { meta: jsonStringEscapeMeta, Component: JsonStringEscape },
+  { meta: numberBaseConverterMeta, Component: NumberBaseConverter },
   { meta: durationConverterMeta, Component: DurationConverter },
   { meta: dateDifferenceMeta, Component: DateDifferenceCalculator },
   { meta: wordCounterMeta, Component: WordCounter },

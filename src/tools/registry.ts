@@ -19,6 +19,8 @@ import textBinaryHexMeta from './text-binary-hex/meta'
 import TextBinaryHex from './text-binary-hex'
 import ageCalculatorMeta from './age-calculator/meta'
 import AgeCalculator from './age-calculator'
+import aspectRatioMeta from './aspect-ratio-calculator/meta'
+import AspectRatioCalculator from './aspect-ratio-calculator'
 import jsonStringEscapeMeta from './json-string-escape/meta'
 import JsonStringEscape from './json-string-escape'
 import numberBaseConverterMeta from './number-base-converter/meta'
@@ -73,6 +75,7 @@ export interface ToolEntry {
 export const toolRegistry: ToolEntry[] = [
   // <-- new tools are registered below this line, one per PR -->
   { meta: ageCalculatorMeta, Component: AgeCalculator },
+  { meta: aspectRatioMeta, Component: AspectRatioCalculator },
   { meta: textBinaryHexMeta, Component: TextBinaryHex },
   { meta: jsonStringEscapeMeta, Component: JsonStringEscape },
   { meta: numberBaseConverterMeta, Component: NumberBaseConverter },

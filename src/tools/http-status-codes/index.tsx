@@ -311,6 +311,7 @@ export default function HttpStatusCodes() {
   const [filter, setFilter] = useState<StatusFilter>('all')
   const [copiedCode, setCopiedCode] = useState<number | null>(null)
   const copyRequestIdRef = useRef(0)
+  const copyFeedbackIdRef = useRef(0)
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   useEffect(() => {
@@ -321,23 +322,35 @@ export default function HttpStatusCodes() {
     }
   }, [])
 
+  const clearCopyTimer = () => {
+    if (copyTimerRef.current) {
+      clearTimeout(copyTimerRef.current)
+      copyTimerRef.current = null
+    }
+  }
+
   const handleCopyCode = async (code: number) => {
     const requestId = ++copyRequestIdRef.current
+    clearCopyTimer()
+    copyFeedbackIdRef.current += 1
+    setCopiedCode(null)
+
     try {
       if (!navigator.clipboard?.writeText) return
       await navigator.clipboard.writeText(String(code))
       if (copyRequestIdRef.current !== requestId) return
+      const feedbackId = ++copyFeedbackIdRef.current
       setCopiedCode(code)
-      if (copyTimerRef.current) {
-        clearTimeout(copyTimerRef.current)
-      }
       copyTimerRef.current = setTimeout(() => {
-        if (copyRequestIdRef.current === requestId) {
+        if (copyFeedbackIdRef.current === feedbackId) {
           setCopiedCode(null)
+          copyTimerRef.current = null
         }
       }, 2000)
     } catch {
       if (copyRequestIdRef.current === requestId) {
+        copyFeedbackIdRef.current += 1
+        clearCopyTimer()
         setCopiedCode(null)
       }
     }

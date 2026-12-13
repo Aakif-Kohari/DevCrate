@@ -87,4 +87,40 @@ describe('HttpStatusCodes', () => {
       expect(copyButton.textContent).toBe('Copied!')
     })
   })
+
+  it('clears prior copied feedback when a newer copy request is pending', async () => {
+    let resolveSecond!: () => void
+    const writeText = vi
+      .fn()
+      .mockResolvedValueOnce(undefined)
+      .mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            resolveSecond = resolve
+          }),
+      )
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    })
+
+    render(<HttpStatusCodes />)
+    fireEvent.click(screen.getByRole('button', { name: 'Copy status code 404' }))
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Copy status code 404' }).textContent).toBe(
+        'Copied!',
+      )
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Copy status code 200' }))
+    expect(screen.getByRole('button', { name: 'Copy status code 404' }).textContent).toBe('Copy')
+
+    resolveSecond()
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Copy status code 200' }).textContent).toBe(
+        'Copied!',
+      )
+    })
+  })
 })

@@ -92,14 +92,19 @@ export function parseUrl(input: string): ParsedUrl {
 
   const hasCredentials = url.username.length > 0 || url.password.length > 0
   const params = readParams(url.search)
+  const scheme = url.protocol.replace(':', '').toLowerCase()
+  const knownDefaultPortSchemes = new Set(['http', 'https', 'ws', 'wss', 'ftp'])
+  const portValue =
+    url.port ||
+    (knownDefaultPortSchemes.has(scheme) ? `(default for ${scheme})` : '(not specified)')
 
   const parts: UrlPart[] = [
     part('Protocol', url.protocol),
-    part('Username', url.username || '(none)', { decode: false }),
+    part('Username', url.username || '(none)'),
     part('Password', url.password ? '••••••' : '(none)', { decode: false }),
     part('Host', url.host),
     part('Hostname', url.hostname),
-    part('Port', url.port || `(default for ${url.protocol.replace(':', '')})`, { decode: false }),
+    part('Port', portValue, { decode: false }),
     part('Origin', url.origin, { decode: false }),
     part('Path', url.pathname),
     part('Query string', url.search || '(none)', { decode: false }),

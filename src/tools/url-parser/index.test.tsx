@@ -29,13 +29,27 @@ describe('parseUrl', () => {
     expect(hasCredentials).toBe(false)
   })
 
-  it('flags a URL that carries credentials', () => {
-    const { hasCredentials, parts } = parseUrl('https://alice:s3cret@example.com/private')
+  it('flags a URL that carries credentials and decodes encoded usernames', () => {
+    const { hasCredentials, parts } = parseUrl('https://al%69ce:s3cret@example.com/private')
 
     expect(hasCredentials).toBe(true)
     const byLabel = Object.fromEntries(parts.map((p) => [p.label, p]))
-    expect(byLabel.Username.value).toBe('alice')
+    expect(byLabel.Username.value).toBe('al%69ce')
+    expect(byLabel.Username.decoded).toBe('alice')
     expect(byLabel.Password.value).toBe('••••••')
+    expect(byLabel.Password.decoded).toBeUndefined()
+  })
+
+  it('shows default ports only for known schemes and preserves explicit ports', () => {
+    const getPort = (raw: string) => {
+      const { parts } = parseUrl(raw)
+      return parts.find((p) => p.label === 'Port')?.value
+    }
+
+    expect(getPort('https://example.com/')).toBe('(default for https)')
+    expect(getPort('mailto:user@example.com')).toBe('(not specified)')
+    expect(getPort('custom://example.com/')).toBe('(not specified)')
+    expect(getPort('custom://example.com:443/')).toBe('443')
   })
 
   it('keeps + and repeated keys readable', () => {

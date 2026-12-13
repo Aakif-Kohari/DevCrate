@@ -170,4 +170,40 @@ describe('CsvJsonConverter', () => {
     expect(createdLinks[1].download).toBe('converted.csv')
     expect(revokeObjectURL).toHaveBeenCalledTimes(2)
   })
+
+  it('ignores pending FileReader completion after editing or clearing input', () => {
+    const readers: Array<{
+      result: string | null
+      onload: (() => void) | null
+    }> = []
+    class DeferredFileReader {
+      result: string | null = null
+      onload: (() => void) | null = null
+      onerror: (() => void) | null = null
+      readAsText() {
+        readers.push(this)
+      }
+    }
+    vi.stubGlobal('FileReader', DeferredFileReader)
+
+    render(<CsvJsonConverter />)
+    const fileInput = screen.getByLabelText(/upload csv, json, or text file/i) as HTMLInputElement
+    const inputArea = screen.getByLabelText('CSV input') as HTMLTextAreaElement
+
+    fireEvent.change(fileInput, {
+      target: { files: [new File(['name\nFromFile1'], 'first.csv', { type: 'text/csv' })] },
+    })
+    fireEvent.change(inputArea, { target: { value: 'name\nEdited' } })
+    readers[0].result = 'name\nFromFile1'
+    readers[0].onload?.()
+    expect(inputArea.value).toBe('name\nEdited')
+
+    fireEvent.change(fileInput, {
+      target: { files: [new File(['name\nFromFile2'], 'second.csv', { type: 'text/csv' })] },
+    })
+    fireEvent.change(inputArea, { target: { value: '' } })
+    readers[1].result = 'name\nFromFile2'
+    readers[1].onload?.()
+    expect(inputArea.value).toBe('')
+  })
 })

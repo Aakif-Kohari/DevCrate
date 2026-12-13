@@ -259,6 +259,7 @@ export default function CsvJsonConverter() {
             }
             value={input}
             onChange={(event) => {
+              fileRequestIdRef.current += 1
               resetCopyFeedback()
               setInput(event.target.value)
               if (!event.target.value) {

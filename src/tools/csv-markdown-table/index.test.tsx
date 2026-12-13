@@ -12,7 +12,7 @@ describe('CsvMarkdownTable', () => {
 
     fireEvent.change(screen.getByLabelText('CSV input'), {
       target: {
-        value: 'Name,Note,Score\n"Alice, A.",a|b\nBob,"say ""hi""",100',
+        value: 'Name,Note,Score\n"Alice, A.",a\\b|c\nBob,"say ""hi""",100',
       },
     })
 
@@ -21,7 +21,7 @@ describe('CsvMarkdownTable', () => {
       [
         '| Name | Note | Score |',
         '| :--- | :--- | :--- |',
-        '| Alice, A. | a\\|b |  |',
+        '| Alice, A. | a\\\\b\\|c |  |',
         '| Bob | say "hi" | 100 |',
       ].join('\n'),
     )
@@ -38,12 +38,12 @@ describe('CsvMarkdownTable', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Markdown to CSV' }))
     fireEvent.change(screen.getByLabelText('Markdown table input'), {
       target: {
-        value: '| Name | Note |\n| :--- | ---: |\n| "Alice, A." | a\\|b |',
+        value: '| Name | Note |\n| :--- | ---: |\n| "Alice, A." | a\\|b\\\\|',
       },
     })
 
     const output = screen.getByLabelText('CSV output', { selector: 'pre' })
-    expect(output.textContent).toBe('Name,Note\n"""Alice, A.""",a|b')
+    expect(output.textContent).toBe('Name,Note\n"""Alice, A.""",a|b\\')
   })
 
   it('handles empty input, invalid Markdown tables, and copies converted output', async () => {

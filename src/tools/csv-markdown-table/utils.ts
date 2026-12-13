@@ -71,7 +71,7 @@ export function parseCsvRows(raw: string): { rows: string[][]; error: string | n
 }
 
 function escapeMarkdownCell(cell: string): string {
-  return cell.replace(/\r?\n/g, ' ').replace(/\|/g, '\\|')
+  return cell.replace(/\r?\n/g, ' ').replace(/[\\|]/g, (match) => `\\${match}`)
 }
 
 export function csvToMarkdownTable(
@@ -127,25 +127,29 @@ function splitMarkdownRow(line: string): string[] {
   if (trimmed.startsWith('|')) {
     trimmed = trimmed.slice(1)
   }
-  if (trimmed.endsWith('|') && !trimmed.endsWith('\\|')) {
-    trimmed = trimmed.slice(0, -1)
-  }
 
   const cells: string[] = []
   let current = ''
+  let endedWithDelimiter = false
   for (let i = 0; i < trimmed.length; i += 1) {
     const ch = trimmed[i]
-    if (ch === '\\' && trimmed[i + 1] === '|') {
-      current += '|'
+    const next = trimmed[i + 1]
+    if (ch === '\\' && (next === '\\' || next === '|')) {
+      current += next
       i += 1
+      endedWithDelimiter = false
     } else if (ch === '|') {
       cells.push(current.trim())
       current = ''
+      endedWithDelimiter = true
     } else {
       current += ch
+      endedWithDelimiter = false
     }
   }
-  cells.push(current.trim())
+  if (!endedWithDelimiter) {
+    cells.push(current.trim())
+  }
   return cells
 }
 

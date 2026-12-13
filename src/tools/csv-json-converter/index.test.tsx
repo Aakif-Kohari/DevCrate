@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import CsvJsonConverter from './index'
 import { csvToJson, jsonToCsv, parseCsv } from './parser'
 
@@ -195,7 +195,9 @@ describe('CsvJsonConverter', () => {
     })
     fireEvent.change(inputArea, { target: { value: 'name\nEdited' } })
     readers[0].result = 'name\nFromFile1'
-    readers[0].onload?.()
+    act(() => {
+      readers[0].onload?.()
+    })
     expect(inputArea.value).toBe('name\nEdited')
 
     fireEvent.change(fileInput, {
@@ -203,7 +205,9 @@ describe('CsvJsonConverter', () => {
     })
     fireEvent.change(inputArea, { target: { value: '' } })
     readers[1].result = 'name\nFromFile2'
-    readers[1].onload?.()
+    act(() => {
+      readers[1].onload?.()
+    })
     expect(inputArea.value).toBe('')
   })
 })

@@ -238,7 +238,7 @@ export default function CsvJsonConverter() {
           </p>
         ) : null}
         {fileError ? (
-          <p role="status" className="mt-2 text-sm text-destructive">
+          <p role="alert" className="mt-2 text-sm text-destructive">
             {fileError}
           </p>
         ) : null}

@@ -15,6 +15,8 @@ import uuidGeneratorMeta from './uuid-generator/meta'
 import UuidGenerator from './uuid-generator'
 import durationConverterMeta from './duration-converter/meta'
 import DurationConverter from './duration-converter'
+import textBinaryHexMeta from './text-binary-hex/meta'
+import TextBinaryHex from './text-binary-hex'
 import jsonStringEscapeMeta from './json-string-escape/meta'
 import JsonStringEscape from './json-string-escape'
 import numberBaseConverterMeta from './number-base-converter/meta'
@@ -66,6 +68,7 @@ export interface ToolEntry {
 
 export const toolRegistry: ToolEntry[] = [
   // <-- new tools are registered below this line, one per PR -->
+  { meta: textBinaryHexMeta, Component: TextBinaryHex },
   { meta: jsonStringEscapeMeta, Component: JsonStringEscape },
   { meta: numberBaseConverterMeta, Component: NumberBaseConverter },
   { meta: durationConverterMeta, Component: DurationConverter },

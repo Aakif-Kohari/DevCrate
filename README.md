@@ -101,6 +101,13 @@ A ⭐ on the repo genuinely helps — it's how other first-time contributors fin
                 </a>
             </td>
             <td align="center">
+                <a href="https://github.com/Aaryanvyas">
+                    <img src="https://avatars.githubusercontent.com/u/188873438?v=4" width="80;" alt="Aaryanvyas"/>
+                    <br />
+                    <sub><b>Aryan vyas</b></sub>
+                </a>
+            </td>
+            <td align="center">
                 <a href="https://github.com/soyeladice-svg">
                     <img src="https://avatars.githubusercontent.com/u/327943577?v=4" width="80;" alt="soyeladice-svg"/>
                     <br />
@@ -119,6 +126,22 @@ A ⭐ on the repo genuinely helps — it's how other first-time contributors fin
                     <img src="https://avatars.githubusercontent.com/u/189002530?v=4" width="80;" alt="Chirudeva-Reddy"/>
                     <br />
                     <sub><b>Chirudeva Reddy</b></sub>
+                </a>
+            </td>
+            <td align="center">
+                <a href="https://github.com/NginxL">
+                    <img src="https://avatars.githubusercontent.com/u/8777777?v=4" width="80;" alt="NginxL"/>
+                    <br />
+                    <sub><b>NginxL</b></sub>
+                </a>
+            </td>
+		</tr>
+		<tr>
+            <td align="center">
+                <a href="https://github.com/Sanjai-Gopal">
+                    <img src="https://avatars.githubusercontent.com/u/245508914?v=4" width="80;" alt="Sanjai-Gopal"/>
+                    <br />
+                    <sub><b>Sanjai Web Designer</b></sub>
                 </a>
             </td>
 		</tr>

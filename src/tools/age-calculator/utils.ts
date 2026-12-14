@@ -51,7 +51,17 @@ export function parseIsoDate(iso: string): CalendarDate | null {
 }
 
 function toUtcTimestamp(date: CalendarDate): number {
-  return Date.UTC(date.year, date.month - 1, date.day)
+  const utc = new Date(0)
+  utc.setUTCFullYear(date.year, date.month - 1, date.day)
+  return utc.getTime()
+}
+
+function addMonthsClamped(base: CalendarDate, deltaMonths: number): CalendarDate {
+  const zeroBasedMonth = base.month - 1 + deltaMonths
+  const year = base.year + Math.floor(zeroBasedMonth / 12)
+  const month = (((zeroBasedMonth % 12) + 12) % 12) + 1
+  const day = Math.min(base.day, daysInMonth(year, month))
+  return { year, month, day }
 }
 
 function formatIso(date: CalendarDate): string {
@@ -100,13 +110,12 @@ export function calculateAge(
   const lastBirthday = anniversaryInYear(birth, lastBirthdayYear)
 
   let months = (asOf.year - lastBirthday.year) * 12 + (asOf.month - lastBirthday.month)
-  let days = asOf.day - lastBirthday.day
-  if (days < 0) {
+  let monthAnchor = addMonthsClamped(lastBirthday, months)
+  if (toUtcTimestamp(monthAnchor) > asOfMs && months > 0) {
     months -= 1
-    const prevMonth = asOf.month === 1 ? 12 : asOf.month - 1
-    const prevMonthYear = asOf.month === 1 ? asOf.year - 1 : asOf.year
-    days += daysInMonth(prevMonthYear, prevMonth)
+    monthAnchor = addMonthsClamped(lastBirthday, months)
   }
+  const days = Math.round((asOfMs - toUtcTimestamp(monthAnchor)) / MS_PER_DAY)
 
   const isBirthday = asOfMs === toUtcTimestamp(thisYearAnniversary)
   const nextBirthday = isBirthday

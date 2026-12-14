@@ -54,4 +54,25 @@ describe('AgeCalculator', () => {
 
     expect(screen.getByRole('alert').textContent).toMatch(/cannot be in the future/i)
   })
+
+  it('keeps day remainders non-negative across short months and preserves years below 100', () => {
+    render(<AgeCalculator />)
+
+    fireEvent.change(screen.getByLabelText('Birth date'), {
+      target: { value: '2000-01-31' },
+    })
+    fireEvent.change(screen.getByLabelText('As of date'), {
+      target: { value: '2025-03-01' },
+    })
+    expect(screen.getByText('25 years, 1 month, 1 day')).toBeTruthy()
+
+    fireEvent.change(screen.getByLabelText('Birth date'), {
+      target: { value: '0099-12-31' },
+    })
+    fireEvent.change(screen.getByLabelText('As of date'), {
+      target: { value: '0100-01-01' },
+    })
+    expect(screen.getByText('0 years, 0 months, 1 day')).toBeTruthy()
+    expect(screen.getByText('1')).toBeTruthy()
+  })
 })

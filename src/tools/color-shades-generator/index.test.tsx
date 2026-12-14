@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import ColorShadesGenerator from './index'
-import { generateShadeScale } from './utils'
+import { formatCssVariables, formatTailwindObject, generateShadeScale } from './utils'
 
 describe('ColorShadesGenerator', () => {
   afterEach(() => {
@@ -57,5 +57,32 @@ describe('ColorShadesGenerator', () => {
     fireEvent.change(hexInput, { target: { value: 'not-a-hex' } })
     expect(screen.getByRole('alert').textContent).toMatch(/valid 3- or 6-digit hex/i)
     expect(screen.queryByRole('list', { name: 'Generated colour scale' })).toBeNull()
+  })
+
+  it('quotes hyphenated Tailwind token names, trims edge hyphens quickly, and scopes copy feedback', async () => {
+    const scale = generateShadeScale('#3b82f6')
+    const tailwind = formatTailwindObject(scale.swatches, 'brand-primary')
+    expect(tailwind.startsWith("'brand-primary': {")).toBe(true)
+
+    const start = performance.now()
+    const css = formatCssVariables(scale.swatches, `a${'-'.repeat(40_000)}x`)
+    expect(performance.now() - start).toBeLessThan(100)
+    expect(css).toContain(`--a${'-'.repeat(40_000)}x-500: #3b82f6;`)
+
+    const writeText = vi.fn().mockRejectedValue(new Error('denied'))
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    })
+
+    render(<ColorShadesGenerator />)
+    const swatch500 = screen.getByRole('button', { name: 'Copy shade 500 #3b82f6' })
+    fireEvent.click(swatch500)
+    await waitFor(() => {
+      expect(swatch500.textContent).toContain('Clipboard unavailable')
+    })
+
+    fireEvent.change(screen.getByLabelText('Base colour (Hex)'), { target: { value: '#10b981' } })
+    expect(screen.queryByText('Clipboard unavailable')).toBeNull()
   })
 })

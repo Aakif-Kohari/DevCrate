@@ -130,13 +130,26 @@ export function generateShadeScale(hexInput: string): {
   return { baseHex, swatches, error: null }
 }
 
+function trimEdgeHyphens(raw: string): string {
+  let start = 0
+  let end = raw.length
+  while (start < end && raw[start] === '-') {
+    start += 1
+  }
+  while (end > start && raw[end - 1] === '-') {
+    end -= 1
+  }
+  return raw.slice(start, end)
+}
+
 export function formatCssVariables(swatches: ReadonlyArray<ShadeSwatch>, prefix = 'color'): string {
   const safePrefix =
-    prefix
-      .trim()
-      .toLowerCase()
-      .replace(/[^a-z0-9-]+/g, '-')
-      .replace(/^-+|-+$/g, '') || 'color'
+    trimEdgeHyphens(
+      prefix
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9-]+/g, '-'),
+    ) || 'color'
   return [
     ':root {',
     ...swatches.map((swatch) => `  --${safePrefix}-${swatch.step}: ${swatch.hex};`),
@@ -151,7 +164,7 @@ export function formatTailwindObject(swatches: ReadonlyArray<ShadeSwatch>, name 
       .replace(/[^A-Za-z0-9_-]/g, '')
       .replace(/^[0-9-]+/, '') || 'brand'
   return [
-    `${safeName}: {`,
+    `'${safeName}': {`,
     ...swatches.map((swatch) => `  ${swatch.step}: '${swatch.hex}',`),
     '}',
   ].join('\n')

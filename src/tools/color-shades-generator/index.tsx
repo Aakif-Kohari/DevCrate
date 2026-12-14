@@ -5,6 +5,7 @@ type CopyTarget = `swatch-${number}` | 'css' | 'tailwind'
 
 interface CopyFeedback {
   target: CopyTarget
+  value: string
   status: 'copied' | 'unavailable'
 }
 
@@ -19,10 +20,21 @@ export default function ColorShadesGenerator() {
   const copyRequestIdRef = useRef(0)
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
+  const invalidateCopyFeedback = () => {
+    copyRequestIdRef.current += 1
+    if (copyTimerRef.current) {
+      clearTimeout(copyTimerRef.current)
+      copyTimerRef.current = null
+    }
+    setCopyFeedback(null)
+  }
+
   useEffect(() => {
     return () => {
+      copyRequestIdRef.current += 1
       if (copyTimerRef.current) {
         clearTimeout(copyTimerRef.current)
+        copyTimerRef.current = null
       }
     }
   }, [])
@@ -41,35 +53,43 @@ export default function ColorShadesGenerator() {
 
   const handleCopy = async (target: CopyTarget, value: string) => {
     if (!value) return
-    const requestId = ++copyRequestIdRef.current
+    invalidateCopyFeedback()
+    const requestId = copyRequestIdRef.current
     try {
       if (!navigator.clipboard?.writeText) {
         if (copyRequestIdRef.current === requestId) {
-          setCopyFeedback({ target, status: 'unavailable' })
+          setCopyFeedback({ target, value, status: 'unavailable' })
         }
         return
       }
       await navigator.clipboard.writeText(value)
       if (copyRequestIdRef.current !== requestId) return
-      setCopyFeedback({ target, status: 'copied' })
-      if (copyTimerRef.current) {
-        clearTimeout(copyTimerRef.current)
-      }
+      setCopyFeedback({ target, value, status: 'copied' })
       copyTimerRef.current = setTimeout(() => {
         if (copyRequestIdRef.current === requestId) {
           setCopyFeedback(null)
         }
+        copyTimerRef.current = null
       }, 2000)
     } catch {
       if (copyRequestIdRef.current === requestId) {
-        setCopyFeedback({ target, status: 'unavailable' })
+        setCopyFeedback({ target, value, status: 'unavailable' })
       }
     }
   }
 
-  const copyLabel = (target: CopyTarget, idleLabel: string) => {
-    if (copyFeedback?.target !== target) return idleLabel
-    return copyFeedback.status === 'copied' ? 'Copied!' : 'Clipboard unavailable'
+  const getCopyStatus = (
+    target: CopyTarget,
+    currentValue: string,
+  ): CopyFeedback['status'] | null => {
+    if (copyFeedback?.target !== target || copyFeedback.value !== currentValue) return null
+    return copyFeedback.status
+  }
+
+  const copyLabel = (target: CopyTarget, currentValue: string, idleLabel: string) => {
+    const status = getCopyStatus(target, currentValue)
+    if (!status) return idleLabel
+    return status === 'copied' ? 'Copied!' : 'Clipboard unavailable'
   }
 
   return (
@@ -88,7 +108,10 @@ export default function ColorShadesGenerator() {
               type="color"
               aria-label="Pick base colour"
               value={normalizeHex(hexInput) ?? lastValidHex}
-              onChange={(event) => setHexInput(event.target.value)}
+              onChange={(event) => {
+                invalidateCopyFeedback()
+                setHexInput(event.target.value)
+              }}
               className="focus-ring h-10 w-12 shrink-0 cursor-pointer rounded-lg border border-border bg-card p-1"
             />
             <input
@@ -96,7 +119,10 @@ export default function ColorShadesGenerator() {
               type="text"
               spellCheck={false}
               value={hexInput}
-              onChange={(event) => setHexInput(event.target.value)}
+              onChange={(event) => {
+                invalidateCopyFeedback()
+                setHexInput(event.target.value)
+              }}
               placeholder="#3b82f6"
               className="focus-ring w-full rounded-lg border border-border bg-card px-3 py-2 font-mono text-base text-card-foreground sm:text-sm"
             />
@@ -112,7 +138,10 @@ export default function ColorShadesGenerator() {
             type="text"
             spellCheck={false}
             value={tokenName}
-            onChange={(event) => setTokenName(event.target.value)}
+            onChange={(event) => {
+              invalidateCopyFeedback()
+              setTokenName(event.target.value)
+            }}
             placeholder="brand"
             className="focus-ring w-full rounded-lg border border-border bg-card px-3 py-2 font-mono text-base text-card-foreground sm:text-sm"
           />
@@ -125,7 +154,7 @@ export default function ColorShadesGenerator() {
             onClick={() => void handleCopy('css', cssSnippet)}
             className="focus-ring rounded-lg border border-border bg-card px-3 py-2 text-sm font-medium text-card-foreground hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {copyLabel('css', 'Copy CSS variables')}
+            {copyLabel('css', cssSnippet, 'Copy CSS variables')}
           </button>
           <button
             type="button"
@@ -133,7 +162,7 @@ export default function ColorShadesGenerator() {
             onClick={() => void handleCopy('tailwind', tailwindSnippet)}
             className="focus-ring rounded-lg border border-border bg-card px-3 py-2 text-sm font-medium text-card-foreground hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {copyLabel('tailwind', 'Copy Tailwind object')}
+            {copyLabel('tailwind', tailwindSnippet, 'Copy Tailwind object')}
           </button>
         </div>
       </div>
@@ -156,7 +185,7 @@ export default function ColorShadesGenerator() {
           >
             {swatches.map((swatch) => {
               const target: CopyTarget = `swatch-${swatch.step}`
-              const copied = copyFeedback?.target === target && copyFeedback.status === 'copied'
+              const status = getCopyStatus(target, swatch.hex)
               return (
                 <button
                   key={swatch.step}
@@ -175,7 +204,11 @@ export default function ColorShadesGenerator() {
                     ) : null}
                   </span>
                   <span className="font-mono text-xs font-medium">
-                    {copied ? 'Copied!' : swatch.hex}
+                    {status === 'copied'
+                      ? 'Copied!'
+                      : status === 'unavailable'
+                        ? 'Clipboard unavailable'
+                        : swatch.hex}
                   </span>
                 </button>
               )

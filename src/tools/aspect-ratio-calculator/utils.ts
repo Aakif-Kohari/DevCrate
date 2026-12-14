@@ -22,13 +22,16 @@ export function parsePositiveNumber(
     return { value: null, error: null }
   }
 
-  if (!/^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(trimmed)) {
+  if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(trimmed)) {
     return { value: null, error: `${fieldLabel} must be a valid positive number.` }
   }
 
   const parsed = Number(trimmed)
-  if (!Number.isFinite(parsed) || parsed <= 0) {
+  if (parsed <= 0) {
     return { value: null, error: `${fieldLabel} must be greater than zero.` }
+  }
+  if (!Number.isFinite(parsed)) {
+    return { value: null, error: `${fieldLabel} exceeds the maximum representable number.` }
   }
 
   return { value: parsed, error: null }
@@ -47,7 +50,7 @@ function gcdBigInt(a: bigint, b: bigint): bigint {
 
 function toExactScaledParts(raw: string): { digits: bigint; scale: number } | null {
   const trimmed = raw.trim().replace(/^\+/, '')
-  const match = /^(\d+)(?:\.(\d+))?$|^\.(\d+)$/.exec(trimmed)
+  const match = /^(\d+)(?:\.(\d*))?$|^\.(\d+)$/.exec(trimmed)
   if (!match) return null
 
   const whole = match[1] ?? '0'
@@ -62,7 +65,12 @@ function toExactScaledParts(raw: string): { digits: bigint; scale: number } | nu
 export function formatCleanNumber(value: number, maxDecimals = 4): string {
   if (!Number.isFinite(value)) return ''
   if (Number.isInteger(value)) return String(value)
-  return String(Number(value.toFixed(maxDecimals)))
+
+  const rounded = Number(value.toFixed(maxDecimals))
+  if (value !== 0 && rounded === 0) {
+    return String(Number(value.toPrecision(Math.max(3, maxDecimals))))
+  }
+  return String(rounded)
 }
 
 export function calculateAspectRatio(
@@ -124,10 +132,17 @@ export function scaleDimension(
     return { otherValue: '', error: null }
   }
 
-  const computed =
-    knownKind === 'width'
-      ? (knownParsed.value * ratioHeight) / ratioWidth
-      : (knownParsed.value * ratioWidth) / ratioHeight
+  const targetNumerator = knownKind === 'width' ? ratioHeight : ratioWidth
+  const targetDenominator = knownKind === 'width' ? ratioWidth : ratioHeight
+
+  const directProduct = knownParsed.value * targetNumerator
+  const computed = Number.isFinite(directProduct)
+    ? directProduct / targetDenominator
+    : (knownParsed.value / targetDenominator) * targetNumerator
+
+  if (!Number.isFinite(computed)) {
+    return { otherValue: '', error: 'Scaled dimension exceeds the maximum representable number.' }
+  }
 
   return {
     otherValue: formatCleanNumber(computed, 2),

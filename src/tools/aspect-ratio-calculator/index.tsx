@@ -23,11 +23,23 @@ export default function AspectRatioCalculator() {
   const [copied, setCopied] = useState(false)
 
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const copyRequestIdRef = useRef(0)
+
+  const invalidateCopyFeedback = () => {
+    copyRequestIdRef.current += 1
+    if (copyTimerRef.current) {
+      clearTimeout(copyTimerRef.current)
+      copyTimerRef.current = null
+    }
+    setCopied(false)
+  }
 
   useEffect(() => {
     return () => {
+      copyRequestIdRef.current += 1
       if (copyTimerRef.current) {
         clearTimeout(copyTimerRef.current)
+        copyTimerRef.current = null
       }
     }
   }, [])
@@ -80,14 +92,20 @@ export default function AspectRatioCalculator() {
 
   const handleCopyRatio = async () => {
     if (!ratioResult.simplifiedRatio || !navigator.clipboard?.writeText) return
+    const requestId = ++copyRequestIdRef.current
     try {
       await navigator.clipboard.writeText(ratioResult.simplifiedRatio)
+      if (copyRequestIdRef.current !== requestId) return
       setCopied(true)
       if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
       copyTimerRef.current = setTimeout(() => {
-        setCopied(false)
+        if (copyRequestIdRef.current === requestId) {
+          setCopied(false)
+        }
+        copyTimerRef.current = null
       }, 2000)
     } catch {
+      if (copyRequestIdRef.current !== requestId) return
       setCopied(false)
     }
   }
@@ -134,7 +152,7 @@ export default function AspectRatioCalculator() {
                 inputMode="decimal"
                 value={widthInput}
                 onChange={(event) => {
-                  setCopied(false)
+                  invalidateCopyFeedback()
                   setWidthInput(event.target.value)
                 }}
                 placeholder="e.g. 1920"
@@ -152,7 +170,7 @@ export default function AspectRatioCalculator() {
                 inputMode="decimal"
                 value={heightInput}
                 onChange={(event) => {
-                  setCopied(false)
+                  invalidateCopyFeedback()
                   setHeightInput(event.target.value)
                 }}
                 placeholder="e.g. 1080"

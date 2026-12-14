@@ -95,7 +95,15 @@ export function calculateAspectRatio(
     return { simplifiedRatio: null, decimalValue: null, error: null }
   }
 
-  const decimalValue = formatCleanNumber(widthParsed.value / heightParsed.value, 4)
+  const quotient = widthParsed.value / heightParsed.value
+  if (!Number.isFinite(quotient) || quotient === 0) {
+    return {
+      simplifiedRatio: null,
+      decimalValue: null,
+      error: 'Aspect ratio is outside the representable numeric range.',
+    }
+  }
+  const decimalValue = formatCleanNumber(quotient, 4)
 
   const left = toExactScaledParts(widthRaw)
   const right = toExactScaledParts(heightRaw)
@@ -136,12 +144,16 @@ export function scaleDimension(
   const targetDenominator = knownKind === 'width' ? ratioWidth : ratioHeight
 
   const directProduct = knownParsed.value * targetNumerator
-  const computed = Number.isFinite(directProduct)
-    ? directProduct / targetDenominator
-    : (knownParsed.value / targetDenominator) * targetNumerator
+  const computed =
+    Number.isFinite(directProduct) && directProduct !== 0
+      ? directProduct / targetDenominator
+      : (knownParsed.value / targetDenominator) * targetNumerator
 
-  if (!Number.isFinite(computed)) {
-    return { otherValue: '', error: 'Scaled dimension exceeds the maximum representable number.' }
+  if (!Number.isFinite(computed) || computed === 0) {
+    return {
+      otherValue: '',
+      error: 'Scaled dimension is outside the representable numeric range.',
+    }
   }
 
   return {

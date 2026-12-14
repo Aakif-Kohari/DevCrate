@@ -92,7 +92,8 @@ export default function AspectRatioCalculator() {
 
   const handleCopyRatio = async () => {
     if (!ratioResult.simplifiedRatio || !navigator.clipboard?.writeText) return
-    const requestId = ++copyRequestIdRef.current
+    invalidateCopyFeedback()
+    const requestId = copyRequestIdRef.current
     try {
       await navigator.clipboard.writeText(ratioResult.simplifiedRatio)
       if (copyRequestIdRef.current !== requestId) return

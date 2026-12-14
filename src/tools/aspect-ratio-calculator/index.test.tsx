@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import AspectRatioCalculator from './index'
-import { parsePositiveNumber, scaleDimension } from './utils'
+import { calculateAspectRatio, parsePositiveNumber, scaleDimension } from './utils'
 
 describe('AspectRatioCalculator', () => {
   it('simplifies 1920 x 1080 into 16:9 and shows the decimal value', () => {
@@ -77,7 +77,15 @@ describe('AspectRatioCalculator', () => {
 
     const unrepresentable = scaleDimension(`1${'0'.repeat(308)}`, 'width', 1, 2)
     expect(unrepresentable.otherValue).toBe('')
-    expect(unrepresentable.error).toMatch(/maximum representable/i)
+    expect(unrepresentable.error).toMatch(/representable/i)
+
+    const underflowSafe = scaleDimension(`0.${'0'.repeat(199)}1`, 'width', 1e-200, 1e-200)
+    expect(underflowSafe.error).toBeNull()
+    expect(Number(underflowSafe.otherValue)).toBeCloseTo(1e-200)
+
+    const outOfRangeRatio = calculateAspectRatio(`1${'0'.repeat(308)}`, `0.${'0'.repeat(306)}1`)
+    expect(outOfRangeRatio.simplifiedRatio).toBeNull()
+    expect(outOfRangeRatio.error).toMatch(/representable/i)
 
     const tinyScaled = scaleDimension('0.001', 'width', 1, 1)
     expect(tinyScaled.error).toBeNull()

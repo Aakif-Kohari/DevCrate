@@ -16,10 +16,24 @@ export default function PxRemConverter() {
   const [copiedUnit, setCopiedUnit] = useState<CssUnit | null>(null)
 
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const copyRequestIdRef = useRef(0)
+
+  const invalidateCopyFeedback = () => {
+    copyRequestIdRef.current += 1
+    if (copyTimerRef.current) {
+      clearTimeout(copyTimerRef.current)
+      copyTimerRef.current = null
+    }
+    setCopiedUnit(null)
+  }
 
   useEffect(() => {
     return () => {
-      if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
+      copyRequestIdRef.current += 1
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current)
+        copyTimerRef.current = null
+      }
     }
   }, [])
 
@@ -29,21 +43,35 @@ export default function PxRemConverter() {
   )
 
   const referenceRows = useMemo(() => {
-    const safeBase = baseSizePx ?? 16
-    const safeParent = parentSizePx ?? 16
-    return COMMON_PX_SIZES.map((px) => convertFromPx(px, safeBase, safeParent))
+    return COMMON_PX_SIZES.map((px) => {
+      const baseSample = baseSizePx ? convertFromPx(px, baseSizePx, baseSizePx) : null
+      const parentSample = parentSizePx ? convertFromPx(px, parentSizePx, parentSizePx) : null
+      const ptSample = convertFromPx(px, 16, 16)
+      return {
+        px: ptSample.px,
+        rem: baseSample ? `${baseSample.rem}rem` : '—',
+        em: parentSample ? `${parentSample.em}em` : '—',
+        pt: `${ptSample.pt}pt`,
+      }
+    })
   }, [baseSizePx, parentSizePx])
 
   const handleCopy = async (targetUnit: CssUnit, formattedValue: string) => {
     if (!navigator.clipboard?.writeText) return
+    invalidateCopyFeedback()
+    const requestId = copyRequestIdRef.current
     try {
       await navigator.clipboard.writeText(`${formattedValue}${targetUnit}`)
+      if (copyRequestIdRef.current !== requestId) return
       setCopiedUnit(targetUnit)
-      if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
       copyTimerRef.current = setTimeout(() => {
-        setCopiedUnit(null)
+        if (copyRequestIdRef.current === requestId) {
+          setCopiedUnit(null)
+        }
+        copyTimerRef.current = null
       }, 2000)
     } catch {
+      if (copyRequestIdRef.current !== requestId) return
       setCopiedUnit(null)
     }
   }
@@ -61,7 +89,7 @@ export default function PxRemConverter() {
             inputMode="decimal"
             value={valueInput}
             onChange={(event) => {
-              setCopiedUnit(null)
+              invalidateCopyFeedback()
               setValueInput(event.target.value)
             }}
             placeholder="e.g. 24"
@@ -77,7 +105,7 @@ export default function PxRemConverter() {
             id="css-unit-select"
             value={unit}
             onChange={(event) => {
-              setCopiedUnit(null)
+              invalidateCopyFeedback()
               setUnit(event.target.value as CssUnit)
             }}
             className="focus-ring w-full rounded-lg border border-border bg-card p-3 text-sm text-card-foreground"
@@ -99,7 +127,7 @@ export default function PxRemConverter() {
             inputMode="decimal"
             value={baseSizeInput}
             onChange={(event) => {
-              setCopiedUnit(null)
+              invalidateCopyFeedback()
               setBaseSizeInput(event.target.value)
             }}
             className="focus-ring w-full rounded-lg border border-border bg-card p-3 font-mono text-sm text-card-foreground"
@@ -116,7 +144,7 @@ export default function PxRemConverter() {
             inputMode="decimal"
             value={parentSizeInput}
             onChange={(event) => {
-              setCopiedUnit(null)
+              invalidateCopyFeedback()
               setParentSizeInput(event.target.value)
             }}
             className="focus-ring w-full rounded-lg border border-border bg-card p-3 font-mono text-sm text-card-foreground"
@@ -163,7 +191,8 @@ export default function PxRemConverter() {
 
       <div>
         <h2 className="mb-2 text-sm font-medium text-card-foreground">
-          Common sizes reference (base {baseSizePx ?? 16}px, parent {parentSizePx ?? 16}px)
+          Common sizes reference (base {baseSizePx !== null ? `${baseSizePx}px` : '—'}, parent{' '}
+          {parentSizePx !== null ? `${parentSizePx}px` : '—'})
         </h2>
         <div className="overflow-x-auto rounded-lg border border-border">
           <table className="w-full text-left font-mono text-sm">
@@ -187,9 +216,9 @@ export default function PxRemConverter() {
               {referenceRows.map((row) => (
                 <tr key={row.px}>
                   <td className="px-3 py-2">{row.px}px</td>
-                  <td className="px-3 py-2">{row.rem}rem</td>
-                  <td className="px-3 py-2">{row.em}em</td>
-                  <td className="px-3 py-2">{row.pt}pt</td>
+                  <td className="px-3 py-2">{row.rem}</td>
+                  <td className="px-3 py-2">{row.em}</td>
+                  <td className="px-3 py-2">{row.pt}</td>
                 </tr>
               ))}
             </tbody>

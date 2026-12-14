@@ -23,7 +23,7 @@ export function parseNonNegativeNumber(
     return { value: null, error: null }
   }
 
-  if (!/^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(trimmed)) {
+  if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(trimmed)) {
     return { value: null, error: `${fieldLabel} must be a valid number.` }
   }
 
@@ -72,34 +72,32 @@ export function convertCssUnits(
   parentSizePx: number | null
 } {
   const baseParsed = parseNonNegativeNumber(rawBaseSize, 'Base font size', { allowZero: false })
+  const parentParsed = parseNonNegativeNumber(rawParentSize, 'Parent font size', {
+    allowZero: false,
+  })
+  const baseSizePx = baseParsed.value
+  const parentSizePx = parentParsed.value
+
   if (baseParsed.error) {
-    return { converted: null, error: baseParsed.error, baseSizePx: null, parentSizePx: null }
+    return { converted: null, error: baseParsed.error, baseSizePx, parentSizePx }
   }
-  if (baseParsed.value === null) {
+  if (baseSizePx === null) {
     return {
       converted: null,
       error: 'Base font size is required.',
       baseSizePx: null,
-      parentSizePx: null,
+      parentSizePx,
     }
   }
 
-  const parentParsed = parseNonNegativeNumber(rawParentSize, 'Parent font size', {
-    allowZero: false,
-  })
   if (parentParsed.error) {
-    return {
-      converted: null,
-      error: parentParsed.error,
-      baseSizePx: baseParsed.value,
-      parentSizePx: null,
-    }
+    return { converted: null, error: parentParsed.error, baseSizePx, parentSizePx }
   }
-  if (parentParsed.value === null) {
+  if (parentSizePx === null) {
     return {
       converted: null,
       error: 'Parent font size is required.',
-      baseSizePx: baseParsed.value,
+      baseSizePx,
       parentSizePx: null,
     }
   }
@@ -109,8 +107,8 @@ export function convertCssUnits(
     return {
       converted: null,
       error: valueParsed.error,
-      baseSizePx: baseParsed.value,
-      parentSizePx: parentParsed.value,
+      baseSizePx,
+      parentSizePx,
     }
   }
 
@@ -118,8 +116,8 @@ export function convertCssUnits(
     return {
       converted: null,
       error: null,
-      baseSizePx: baseParsed.value,
-      parentSizePx: parentParsed.value,
+      baseSizePx,
+      parentSizePx,
     }
   }
 
@@ -129,20 +127,37 @@ export function convertCssUnits(
       pxValue = valueParsed.value
       break
     case 'rem':
-      pxValue = valueParsed.value * baseParsed.value
+      pxValue = valueParsed.value * baseSizePx
       break
     case 'em':
-      pxValue = valueParsed.value * parentParsed.value
+      pxValue = valueParsed.value * parentSizePx
       break
     case 'pt':
       pxValue = valueParsed.value * (PX_PER_INCH / PT_PER_INCH)
       break
   }
 
+  const remValue = pxValue / baseSizePx
+  const emValue = pxValue / parentSizePx
+  const ptValue = pxValue * (PT_PER_INCH / PX_PER_INCH)
+  if (
+    !Number.isFinite(pxValue) ||
+    !Number.isFinite(remValue) ||
+    !Number.isFinite(emValue) ||
+    !Number.isFinite(ptValue)
+  ) {
+    return {
+      converted: null,
+      error: 'Converted values exceed the maximum representable number.',
+      baseSizePx,
+      parentSizePx,
+    }
+  }
+
   return {
-    converted: convertFromPx(pxValue, baseParsed.value, parentParsed.value),
+    converted: convertFromPx(pxValue, baseSizePx, parentSizePx),
     error: null,
-    baseSizePx: baseParsed.value,
-    parentSizePx: parentParsed.value,
+    baseSizePx,
+    parentSizePx,
   }
 }

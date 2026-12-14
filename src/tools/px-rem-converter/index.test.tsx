@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { describe, expect, it, vi } from 'vitest'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import PxRemConverter from './index'
+import { convertCssUnits, parseNonNegativeNumber } from './utils'
 
 describe('PxRemConverter', () => {
   it('converts 24px at base 16 into 1.5rem and 12pt into 16px', () => {
@@ -42,5 +43,64 @@ describe('PxRemConverter', () => {
     fireEvent.change(screen.getByLabelText('Value'), { target: { value: 'abc' } })
     expect(screen.getByRole('alert').textContent).toMatch(/valid number/i)
     expect(screen.queryByText(/nan/i)).toBeNull()
+  })
+
+  it('keeps valid parent size reference values when base size is cleared', () => {
+    render(<PxRemConverter />)
+
+    fireEvent.change(screen.getByLabelText('Base font size (px for rem)'), {
+      target: { value: '20' },
+    })
+    fireEvent.change(screen.getByLabelText('Parent font size (px for em)'), {
+      target: { value: '32' },
+    })
+    fireEvent.change(screen.getByLabelText('Base font size (px for rem)'), {
+      target: { value: '' },
+    })
+
+    expect(screen.getByText(/base —, parent 32px/i)).toBeTruthy()
+    const row16 = screen.getByText('16px').closest('tr')
+    expect(row16).toBeTruthy()
+    expect(within(row16!).getByText('0.5em')).toBeTruthy()
+    expect(within(row16!).getByText('—')).toBeTruthy()
+    expect(within(row16!).queryByText('1em')).toBeNull()
+  })
+
+  it('rejects long invalid strings quickly and returns an error on numeric overflow', () => {
+    const start = performance.now()
+    const parsed = parseNonNegativeNumber(`${'1'.repeat(24_000)}x`, 'Value', { allowZero: true })
+    expect(performance.now() - start).toBeLessThan(100)
+    expect(parsed.error).toBe('Value must be a valid number.')
+
+    const overflow = convertCssUnits('10', 'rem', `1${'0'.repeat(308)}`, '16')
+    expect(overflow.converted).toBeNull()
+    expect(overflow.error).toMatch(/maximum representable/i)
+  })
+
+  it('ignores stale copy resolutions after conversion inputs change', async () => {
+    let resolveCopy!: () => void
+    const writeText = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveCopy = resolve
+        }),
+    )
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    })
+
+    render(<PxRemConverter />)
+    fireEvent.click(screen.getByRole('button', { name: 'Copy px value' }))
+    expect(writeText).toHaveBeenCalledWith('16px')
+
+    fireEvent.change(screen.getByLabelText('Value'), { target: { value: '24' } })
+
+    await act(async () => {
+      resolveCopy()
+    })
+
+    expect(screen.queryByRole('button', { name: 'Copied!' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Copy px value' }).textContent).toBe('Copy')
   })
 })

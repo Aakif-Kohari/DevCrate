@@ -15,6 +15,7 @@ export function parseCsvRows(raw: string): { rows: string[][]; error: string | n
   let currentRow: string[] = []
   let currentCell = ''
   let inQuotes = false
+  let recordStarted = false
 
   for (let i = 0; i < raw.length; i += 1) {
     const ch = raw[i]
@@ -36,25 +37,30 @@ export function parseCsvRows(raw: string): { rows: string[][]; error: string | n
     if (ch === '"') {
       if (currentCell.length === 0) {
         inQuotes = true
+        recordStarted = true
       } else {
         return { rows: [], error: 'Unexpected quote inside unquoted CSV field.' }
       }
     } else if (ch === ',') {
       currentRow.push(currentCell)
       currentCell = ''
+      recordStarted = true
     } else if (ch === '\r') {
       if (raw[i + 1] === '\n') i += 1
       currentRow.push(currentCell)
       rows.push(currentRow)
       currentRow = []
       currentCell = ''
+      recordStarted = false
     } else if (ch === '\n') {
       currentRow.push(currentCell)
       rows.push(currentRow)
       currentRow = []
       currentCell = ''
+      recordStarted = false
     } else {
       currentCell += ch
+      recordStarted = true
     }
   }
 
@@ -62,7 +68,7 @@ export function parseCsvRows(raw: string): { rows: string[][]; error: string | n
     return { rows: [], error: 'Unterminated quoted CSV field.' }
   }
 
-  if (currentCell.length > 0 || currentRow.length > 0) {
+  if (recordStarted || currentCell.length > 0 || currentRow.length > 0) {
     currentRow.push(currentCell)
     rows.push(currentRow)
   }
@@ -71,7 +77,15 @@ export function parseCsvRows(raw: string): { rows: string[][]; error: string | n
 }
 
 function escapeMarkdownCell(cell: string): string {
-  return cell.replace(/\r?\n/g, ' ').replace(/[\\|]/g, (match) => `\\${match}`)
+  return cell.replace(/[\\|]/g, (match) => `\\${match}`).replace(/\r\n|\r|\n/g, '<br>')
+}
+
+function maxRowLength(rows: ReadonlyArray<ReadonlyArray<string>>): number {
+  let max = 0
+  for (const row of rows) {
+    if (row.length > max) max = row.length
+  }
+  return max
 }
 
 export function csvToMarkdownTable(
@@ -91,7 +105,7 @@ export function csvToMarkdownTable(
     return { output: '', headers: [], columnCount: 0, error: null }
   }
 
-  const columnCount = Math.max(...rows.map((row) => row.length))
+  const columnCount = maxRowLength(rows)
   const padRow = (row: string[]): string[] => {
     const padded = row.slice()
     while (padded.length < columnCount) {
@@ -139,7 +153,7 @@ function splitMarkdownRow(line: string): string[] {
       i += 1
       endedWithDelimiter = false
     } else if (ch === '|') {
-      cells.push(current.trim())
+      cells.push(current.trim().replace(/<br\s*\/?>/gi, '\n'))
       current = ''
       endedWithDelimiter = true
     } else {
@@ -148,7 +162,7 @@ function splitMarkdownRow(line: string): string[] {
     }
   }
   if (!endedWithDelimiter) {
-    cells.push(current.trim())
+    cells.push(current.trim().replace(/<br\s*\/?>/gi, '\n'))
   }
   return cells
 }
@@ -193,11 +207,14 @@ export function markdownTableToCsv(rawMarkdown: string): {
   }
 
   const dataRows = [parsedLines[0], ...parsedLines.slice(2)]
-  const columnCount = Math.max(...dataRows.map((row) => row.length))
+  const columnCount = maxRowLength(dataRows)
   const csvLines = dataRows.map((row) => {
     const padded = row.slice()
     while (padded.length < columnCount) {
       padded.push('')
+    }
+    if (padded.length === 1 && padded[0] === '') {
+      return '""'
     }
     return padded.map(formatCsvCell).join(',')
   })

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import CsvMarkdownTable from './index'
+import { csvToMarkdownTable, markdownTableToCsv, parseCsvRows } from './utils'
 
 describe('CsvMarkdownTable', () => {
   afterEach(() => {
@@ -72,5 +73,23 @@ describe('CsvMarkdownTable', () => {
     })
 
     expect(screen.getByRole('alert').textContent).toMatch(/must include a header row/i)
+  })
+
+  it('preserves trailing empty quoted records, embedded newlines, single-column empty rows, and large tables', () => {
+    expect(parseCsvRows('A\n""').rows).toEqual([['A'], ['']])
+    expect(parseCsvRows('""').rows).toEqual([['']])
+
+    const md = csvToMarkdownTable('Text\n"first\nsecond"\n"mac\rline"')
+    expect(md.output).toBe('| Text |\n| :--- |\n| first<br>second |\n| mac<br>line |')
+    expect(markdownTableToCsv(md.output).output).toBe('Text\n"first\nsecond"\n"mac\nline"')
+
+    const singleColEmpty = markdownTableToCsv('| A |\n| --- |\n| |')
+    expect(singleColEmpty.output).toBe('A\n""')
+    expect(parseCsvRows(singleColEmpty.output).rows).toEqual([['A'], ['']])
+
+    const bigCsv = Array.from({ length: 150_000 }, (_, i) => `c${i},v${i}`).join('\n')
+    const bigMd = csvToMarkdownTable(bigCsv)
+    expect(bigMd.columnCount).toBe(2)
+    expect(markdownTableToCsv(bigMd.output).error).toBeNull()
   })
 })

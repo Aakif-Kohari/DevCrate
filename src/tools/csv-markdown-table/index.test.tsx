@@ -91,5 +91,13 @@ describe('CsvMarkdownTable', () => {
     const bigMd = csvToMarkdownTable(bigCsv)
     expect(bigMd.columnCount).toBe(2)
     expect(markdownTableToCsv(bigMd.output).error).toBeNull()
+
+    const literalBreakMd = csvToMarkdownTable('Text\na<br>b\n"x\\<br/>\ny"')
+    expect(literalBreakMd.output).toBe('| Text |\n| :--- |\n| a\\<br>b |\n| x\\\\\\<br/><br>y |')
+    expect(markdownTableToCsv(literalBreakMd.output).output).toBe('Text\na<br>b\n"x\\<br/>\ny"')
+
+    const mismatchedSep = markdownTableToCsv('| A | B |\n| --- |\n| 1 | 2 |')
+    expect(mismatchedSep.output).toBe('')
+    expect(mismatchedSep.error).toMatch(/matching the header column count/i)
   })
 })

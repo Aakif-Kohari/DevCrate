@@ -77,7 +77,10 @@ export function parseCsvRows(raw: string): { rows: string[][]; error: string | n
 }
 
 function escapeMarkdownCell(cell: string): string {
-  return cell.replace(/[\\|]/g, (match) => `\\${match}`).replace(/\r\n|\r|\n/g, '<br>')
+  return cell
+    .replace(/[\\|]/g, (match) => `\\${match}`)
+    .replace(/<br\s*\/?>/gi, (tag) => `\\${tag}`)
+    .replace(/\r\n|\r|\n/g, '<br>')
 }
 
 function maxRowLength(rows: ReadonlyArray<ReadonlyArray<string>>): number {
@@ -148,12 +151,21 @@ function splitMarkdownRow(line: string): string[] {
   for (let i = 0; i < trimmed.length; i += 1) {
     const ch = trimmed[i]
     const next = trimmed[i + 1]
-    if (ch === '\\' && (next === '\\' || next === '|')) {
+    if (ch === '\\' && (next === '\\' || next === '|' || next === '<')) {
       current += next
       i += 1
       endedWithDelimiter = false
+    } else if (ch === '<') {
+      const breakTag = /^<br\s*\/?>/i.exec(trimmed.slice(i))
+      if (breakTag) {
+        current += '\n'
+        i += breakTag[0].length - 1
+      } else {
+        current += ch
+      }
+      endedWithDelimiter = false
     } else if (ch === '|') {
-      cells.push(current.trim().replace(/<br\s*\/?>/gi, '\n'))
+      cells.push(current.trim())
       current = ''
       endedWithDelimiter = true
     } else {
@@ -162,7 +174,7 @@ function splitMarkdownRow(line: string): string[] {
     }
   }
   if (!endedWithDelimiter) {
-    cells.push(current.trim().replace(/<br\s*\/?>/gi, '\n'))
+    cells.push(current.trim())
   }
   return cells
 }
@@ -199,10 +211,11 @@ export function markdownTableToCsv(rawMarkdown: string): {
   }
 
   const parsedLines = lines.map(splitMarkdownRow)
-  if (!isSeparatorRow(parsedLines[1])) {
+  if (!isSeparatorRow(parsedLines[1]) || parsedLines[1].length !== parsedLines[0].length) {
     return {
       output: '',
-      error: 'Row 2 must be a Markdown table separator row (for example | :--- | :---: |).',
+      error:
+        'Row 2 must be a Markdown table separator row matching the header column count (for example | :--- | :---: |).',
     }
   }
 

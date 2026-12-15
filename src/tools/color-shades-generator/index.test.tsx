@@ -95,6 +95,6 @@ describe('ColorShadesGenerator', () => {
     expect(formatTailwindObject(scale.swatches, '__proto__').startsWith("['__proto__']: {")).toBe(
       true,
     )
-    expect(pickReadableTextColor({ r: 168, g: 120, b: 0 })).toBe('#000000')
+    expect(pickReadableTextColor({ r: 120, g: 120, b: 120 })).toBe('#000000')
   })
 })

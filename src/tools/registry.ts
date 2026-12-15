@@ -21,6 +21,8 @@ import ageCalculatorMeta from './age-calculator/meta'
 import AgeCalculator from './age-calculator'
 import aspectRatioMeta from './aspect-ratio-calculator/meta'
 import AspectRatioCalculator from './aspect-ratio-calculator'
+import csvMarkdownMeta from './csv-markdown-table/meta'
+import CsvMarkdownTable from './csv-markdown-table'
 import pxRemMeta from './px-rem-converter/meta'
 import PxRemConverter from './px-rem-converter'
 import jsonStringEscapeMeta from './json-string-escape/meta'
@@ -78,6 +80,7 @@ export const toolRegistry: ToolEntry[] = [
   // <-- new tools are registered below this line, one per PR -->
   { meta: ageCalculatorMeta, Component: AgeCalculator },
   { meta: aspectRatioMeta, Component: AspectRatioCalculator },
+  { meta: csvMarkdownMeta, Component: CsvMarkdownTable },
   { meta: pxRemMeta, Component: PxRemConverter },
   { meta: textBinaryHexMeta, Component: TextBinaryHex },
   { meta: jsonStringEscapeMeta, Component: JsonStringEscape },

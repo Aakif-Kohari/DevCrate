@@ -8,10 +8,12 @@ export const SHADE_STEPS = [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950
 
 export type ShadeStep = (typeof SHADE_STEPS)[number]
 
+export type ReadableTextColor = '#0f172a' | '#000000' | '#ffffff'
+
 export interface ShadeSwatch {
   step: ShadeStep
   hex: string
-  textColor: '#0f172a' | '#ffffff'
+  textColor: ReadableTextColor
   luminance: number
 }
 
@@ -78,13 +80,25 @@ function contrastRatio(lumA: number, lumB: number): number {
 }
 
 const DARK_TEXT_LUM = relativeLuminance({ r: 15, g: 23, b: 42 })
+const BLACK_TEXT_LUM = 0
 const WHITE_TEXT_LUM = 1
+const MIN_SMALL_TEXT_CONTRAST = 4.5
 
-export function pickReadableTextColor(rgb: RgbColor): '#0f172a' | '#ffffff' {
+export function pickReadableTextColor(rgb: RgbColor): ReadableTextColor {
   const bgLum = relativeLuminance(rgb)
-  return contrastRatio(bgLum, DARK_TEXT_LUM) >= contrastRatio(bgLum, WHITE_TEXT_LUM)
-    ? '#0f172a'
-    : '#ffffff'
+  const darkContrast = contrastRatio(bgLum, DARK_TEXT_LUM)
+  const whiteContrast = contrastRatio(bgLum, WHITE_TEXT_LUM)
+  if (darkContrast >= MIN_SMALL_TEXT_CONTRAST && darkContrast >= whiteContrast) {
+    return '#0f172a'
+  }
+  if (whiteContrast >= MIN_SMALL_TEXT_CONTRAST && whiteContrast >= darkContrast) {
+    return '#ffffff'
+  }
+  const blackContrast = contrastRatio(bgLum, BLACK_TEXT_LUM)
+  if (blackContrast >= MIN_SMALL_TEXT_CONTRAST && blackContrast >= whiteContrast) {
+    return '#000000'
+  }
+  return blackContrast >= whiteContrast ? '#000000' : '#ffffff'
 }
 
 function mixRgb(source: RgbColor, target: RgbColor, weight: number): RgbColor {
@@ -163,8 +177,9 @@ export function formatTailwindObject(swatches: ReadonlyArray<ShadeSwatch>, name 
       .trim()
       .replace(/[^A-Za-z0-9_-]/g, '')
       .replace(/^[0-9-]+/, '') || 'brand'
+  const propertyKey = safeName === '__proto__' ? "['__proto__']" : `'${safeName}'`
   return [
-    `'${safeName}': {`,
+    `${propertyKey}: {`,
     ...swatches.map((swatch) => `  ${swatch.step}: '${swatch.hex}',`),
     '}',
   ].join('\n')

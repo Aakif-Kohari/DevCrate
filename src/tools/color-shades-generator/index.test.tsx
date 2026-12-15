@@ -1,7 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import ColorShadesGenerator from './index'
-import { formatCssVariables, formatTailwindObject, generateShadeScale } from './utils'
+import {
+  formatCssVariables,
+  formatTailwindObject,
+  generateShadeScale,
+  pickReadableTextColor,
+} from './utils'
 
 describe('ColorShadesGenerator', () => {
   afterEach(() => {
@@ -84,5 +89,12 @@ describe('ColorShadesGenerator', () => {
 
     fireEvent.change(screen.getByLabelText('Base colour (Hex)'), { target: { value: '#10b981' } })
     expect(screen.queryByText('Clipboard unavailable')).toBeNull()
+
+    const list = screen.getByRole('list', { name: 'Generated colour scale' })
+    expect(within(list).getAllByRole('listitem')).toHaveLength(11)
+    expect(formatTailwindObject(scale.swatches, '__proto__').startsWith("['__proto__']: {")).toBe(
+      true,
+    )
+    expect(pickReadableTextColor({ r: 168, g: 120, b: 0 })).toBe('#000000')
   })
 })

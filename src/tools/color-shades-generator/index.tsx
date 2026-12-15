@@ -178,42 +178,42 @@ export default function ColorShadesGenerator() {
 
       {swatches.length > 0 ? (
         <>
-          <div
+          <ul
             className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6 xl:grid-cols-11"
-            role="list"
             aria-label="Generated colour scale"
           >
             {swatches.map((swatch) => {
               const target: CopyTarget = `swatch-${swatch.step}`
               const status = getCopyStatus(target, swatch.hex)
               return (
-                <button
-                  key={swatch.step}
-                  type="button"
-                  onClick={() => void handleCopy(target, swatch.hex)}
-                  aria-label={`Copy shade ${swatch.step} ${swatch.hex}`}
-                  style={{ backgroundColor: swatch.hex, color: swatch.textColor }}
-                  className="focus-ring flex min-h-24 flex-col justify-between rounded-lg border border-border p-3 text-left transition-transform hover:scale-[1.02]"
-                >
-                  <span className="flex items-center justify-between text-xs font-semibold">
-                    <span>{swatch.step}</span>
-                    {swatch.step === 500 ? (
-                      <span className="rounded border border-current px-1 text-[10px] uppercase">
-                        Base
-                      </span>
-                    ) : null}
-                  </span>
-                  <span className="font-mono text-xs font-medium">
-                    {status === 'copied'
-                      ? 'Copied!'
-                      : status === 'unavailable'
-                        ? 'Clipboard unavailable'
-                        : swatch.hex}
-                  </span>
-                </button>
+                <li key={swatch.step} className="flex">
+                  <button
+                    type="button"
+                    onClick={() => void handleCopy(target, swatch.hex)}
+                    aria-label={`Copy shade ${swatch.step} ${swatch.hex}`}
+                    style={{ backgroundColor: swatch.hex, color: swatch.textColor }}
+                    className="focus-ring flex min-h-24 w-full flex-col justify-between rounded-lg border border-border p-3 text-left transition-transform hover:scale-[1.02]"
+                  >
+                    <span className="flex items-center justify-between text-xs font-semibold">
+                      <span>{swatch.step}</span>
+                      {swatch.step === 500 ? (
+                        <span className="rounded border border-current px-1 text-[10px] uppercase">
+                          Base
+                        </span>
+                      ) : null}
+                    </span>
+                    <span className="font-mono text-xs font-medium">
+                      {status === 'copied'
+                        ? 'Copied!'
+                        : status === 'unavailable'
+                          ? 'Clipboard unavailable'
+                          : swatch.hex}
+                    </span>
+                  </button>
+                </li>
               )
             })}
-          </div>
+          </ul>
 
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <div>

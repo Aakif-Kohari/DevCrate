@@ -13,7 +13,10 @@ export default function PxRemConverter() {
   const [unit, setUnit] = useState<CssUnit>('px')
   const [baseSizeInput, setBaseSizeInput] = useState('16')
   const [parentSizeInput, setParentSizeInput] = useState('16')
-  const [copiedUnit, setCopiedUnit] = useState<CssUnit | null>(null)
+  const [copyFeedback, setCopyFeedback] = useState<{
+    unit: CssUnit
+    status: 'copied' | 'failed'
+  } | null>(null)
 
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const copyRequestIdRef = useRef(0)
@@ -24,7 +27,7 @@ export default function PxRemConverter() {
       clearTimeout(copyTimerRef.current)
       copyTimerRef.current = null
     }
-    setCopiedUnit(null)
+    setCopyFeedback(null)
   }
 
   useEffect(() => {
@@ -49,30 +52,39 @@ export default function PxRemConverter() {
       const ptSample = convertFromPx(px, 16, 16)
       return {
         px: ptSample.px,
-        rem: baseSample ? `${baseSample.rem}rem` : '—',
-        em: parentSample ? `${parentSample.em}em` : '—',
+        rem: baseSample?.rem ? `${baseSample.rem}rem` : '—',
+        em: parentSample?.em ? `${parentSample.em}em` : '—',
         pt: `${ptSample.pt}pt`,
       }
     })
   }, [baseSizePx, parentSizePx])
 
+  const scheduleCopyFeedbackClear = (requestId: number) => {
+    copyTimerRef.current = setTimeout(() => {
+      if (copyRequestIdRef.current === requestId) {
+        setCopyFeedback(null)
+      }
+      copyTimerRef.current = null
+    }, 2000)
+  }
+
   const handleCopy = async (targetUnit: CssUnit, formattedValue: string) => {
-    if (!navigator.clipboard?.writeText) return
     invalidateCopyFeedback()
     const requestId = copyRequestIdRef.current
+    if (!navigator.clipboard?.writeText) {
+      setCopyFeedback({ unit: targetUnit, status: 'failed' })
+      scheduleCopyFeedbackClear(requestId)
+      return
+    }
     try {
       await navigator.clipboard.writeText(`${formattedValue}${targetUnit}`)
       if (copyRequestIdRef.current !== requestId) return
-      setCopiedUnit(targetUnit)
-      copyTimerRef.current = setTimeout(() => {
-        if (copyRequestIdRef.current === requestId) {
-          setCopiedUnit(null)
-        }
-        copyTimerRef.current = null
-      }, 2000)
+      setCopyFeedback({ unit: targetUnit, status: 'copied' })
+      scheduleCopyFeedbackClear(requestId)
     } catch {
       if (copyRequestIdRef.current !== requestId) return
-      setCopiedUnit(null)
+      setCopyFeedback({ unit: targetUnit, status: 'failed' })
+      scheduleCopyFeedbackClear(requestId)
     }
   }
 
@@ -173,7 +185,11 @@ export default function PxRemConverter() {
                   aria-label={`Copy ${itemUnit} value`}
                   className="focus-ring rounded border border-border px-2 py-0.5 text-xs font-medium text-card-foreground hover:bg-muted"
                 >
-                  {copiedUnit === itemUnit ? 'Copied!' : 'Copy'}
+                  {copyFeedback?.unit === itemUnit
+                    ? copyFeedback.status === 'copied'
+                      ? 'Copied!'
+                      : 'Failed'
+                    : 'Copy'}
                 </button>
               </div>
               <dd className="mt-1 font-mono text-xl font-semibold text-card-foreground">

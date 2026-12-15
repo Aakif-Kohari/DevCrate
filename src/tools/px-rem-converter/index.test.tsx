@@ -103,4 +103,32 @@ describe('PxRemConverter', () => {
     expect(screen.queryByRole('button', { name: 'Copied!' })).toBeNull()
     expect(screen.getByRole('button', { name: 'Copy px value' }).textContent).toBe('Copy')
   })
+
+  it('shows failure feedback when copying fails or clipboard is unavailable and handles reference overflow', async () => {
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: vi.fn().mockRejectedValue(new Error('denied')) },
+      configurable: true,
+    })
+
+    render(<PxRemConverter />)
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Copy px value' }))
+    })
+    expect(screen.getByRole('button', { name: 'Copy px value' }).textContent).toBe('Failed')
+
+    Object.defineProperty(navigator, 'clipboard', {
+      value: undefined,
+      configurable: true,
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Copy rem value' }))
+    expect(screen.getByRole('button', { name: 'Copy rem value' }).textContent).toBe('Failed')
+
+    fireEvent.change(screen.getByLabelText('Base font size (px for rem)'), {
+      target: { value: `0.${'0'.repeat(307)}1` },
+    })
+    const row16 = screen.getByText('16px').closest('tr')
+    expect(row16).toBeTruthy()
+    expect(within(row16!).getByText('—')).toBeTruthy()
+    expect(within(row16!).queryByText(/^rem$/)).toBeNull()
+  })
 })

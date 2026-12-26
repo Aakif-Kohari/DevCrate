@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { render, screen, fireEvent } from '@testing-library/react'
+import { act, render, screen, fireEvent } from '@testing-library/react'
 import MorseCodeTranslator from './index'
 import { translate } from './morse'
 
@@ -41,6 +41,27 @@ describe('MorseCodeTranslator', () => {
       output: 'S�O',
       unknown: ['........'],
     })
+  })
+
+  it.each(['editing', 'switching mode'])('ignores a pending copy after %s', async (change) => {
+    const writeText = vi.fn()
+    if (change === 'editing') writeText.mockResolvedValue(undefined)
+    else writeText.mockRejectedValue(new Error('Clipboard unavailable'))
+    vi.stubGlobal('navigator', { clipboard: { writeText } })
+    try {
+      render(<MorseCodeTranslator />)
+      const input = screen.getByLabelText('Text input')
+      fireEvent.change(input, { target: { value: 'SOS' } })
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Copy' }))
+        if (change === 'editing') fireEvent.change(input, { target: { value: 'Help' } })
+        else fireEvent.click(screen.getByRole('button', { name: 'Decode' }))
+      })
+      expect(writeText).toHaveBeenCalledWith('... --- ...')
+      expect(screen.getByRole('status').textContent).toBe('')
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('copies the current output', async () => {

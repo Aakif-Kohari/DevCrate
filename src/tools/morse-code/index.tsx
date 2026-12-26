@@ -1,19 +1,26 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { translate } from './morse'
 
 export default function MorseCodeTranslator() {
   const [input, setInput] = useState('')
   const [mode, setMode] = useState<'encode' | 'decode'>('encode')
   const [copyStatus, setCopyStatus] = useState('')
+  const copyRequest = useRef(0)
   const { output, unknown } = useMemo(() => translate(input, mode), [input, mode])
   const encoding = mode === 'encode'
 
+  function resetCopyStatus() {
+    copyRequest.current += 1
+    setCopyStatus('')
+  }
+
   async function copy() {
+    const request = ++copyRequest.current
     try {
       await navigator.clipboard.writeText(output)
-      setCopyStatus('Copied')
+      if (request === copyRequest.current) setCopyStatus('Copied')
     } catch {
-      setCopyStatus('Select the output and copy it manually.')
+      if (request === copyRequest.current) setCopyStatus('Select the output and copy it manually.')
     }
   }
 
@@ -30,7 +37,7 @@ export default function MorseCodeTranslator() {
               if (mode === direction) return
               if (!unknown.length) setInput(output)
               setMode(direction)
-              setCopyStatus('')
+              resetCopyStatus()
             }}
           >
             {direction === 'encode' ? 'Encode' : 'Decode'}
@@ -53,7 +60,7 @@ export default function MorseCodeTranslator() {
             value={input}
             onChange={(e) => {
               setInput(e.target.value)
-              setCopyStatus('')
+              resetCopyStatus()
             }}
           />
         </label>

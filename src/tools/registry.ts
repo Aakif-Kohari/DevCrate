@@ -61,6 +61,8 @@ import jwtDecoderMeta from './jwt-decoder/meta'
 import JwtDecoder from './jwt-decoder'
 import base64ToolMeta from './base64-tool/meta'
 import Base64Tool from './base64-tool'
+import morseCodeMeta from './morse-code/meta'
+import MorseCodeTranslator from './morse-code'
 import urlParserMeta from './url-parser/meta'
 import UrlParser from './url-parser'
 
@@ -107,6 +109,7 @@ export const toolRegistry: ToolEntry[] = [
   { meta: chmodCalculatorMeta, Component: ChmodCalculator },
   { meta: jwtDecoderMeta, Component: JwtDecoder },
   { meta: base64ToolMeta, Component: Base64Tool },
+  { meta: morseCodeMeta, Component: MorseCodeTranslator },
   { meta: urlParserMeta, Component: UrlParser },
 ]
 

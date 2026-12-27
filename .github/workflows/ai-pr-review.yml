@@ -1,58 +1,21 @@
 name: PR Checks — Scope + AI Review
 
-# Two separate jobs on purpose:
+# scope-check: deterministic logic, no AI. Verifies the PR only touches one
+# src/tools/<slug>/ folder, with one added registry entry for a new tool.
 #
-# - scope-check: pure deterministic logic (no AI, no external calls,
-#   never flaky). Verifies the PR only touches one src/tools/<slug>/
-#   folder, and — only when it's introducing a brand-new tool — that
-#   it's paired with exactly one added registry entry in registry.ts.
+# Runs on `pull_request`, because GitHub blocks `pull_request_target` by default
+# on public repositories. A fork PR's token is read-only here, so the result
+# goes to the job summary. Everything that needs write access or secrets
+# (comments, labels, assignees, AI review) is in pr-followup.yml.
 #
-# - ai-review: sanity-checks the diff against the linked issue.
-#   ADVISORY ONLY — it never blocks a merge, it just posts a comment.
-#
-# Both jobs need a writable GITHUB_TOKEN (to comment), and ai-review also
-# needs the GEMINI_API_KEY secret. Every real contribution to this repo
-# comes from a fork (see CONTRIBUTING.md) — and GitHub deliberately hands
-# `pull_request`-triggered runs from forks a read-only token with NO
-# secrets. On plain `pull_request` that means both jobs below would 403
-# the moment they tried to comment (scope-check unconditionally comments,
-# even on a pass), and ai-review would never see GEMINI_API_KEY — i.e.
-# these checks would never actually work for an outside contributor,
-# only for pushes to a branch on this repo itself.
-#
-# We use `pull_request_target` instead, which runs with the base repo's
-# token/secrets even for fork PRs. That's only safe when the job never
-# checks out or executes code from the PR branch — and neither job here
-# does: both only call read-only GitHub REST APIs (listFiles, getContent,
-# issues.get) to build plain text (a scope report / an AI-review prompt)
-# and post it as a comment. See:
-# https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target
-#
-# The one real cost of pull_request_target: any fork author can trigger
-# this workflow just by opening (or reopening, or pushing to) a PR, and
-# ai-review spends a Gemini call each time it runs. Gating ai-review
-# behind a "trusted author" check (the usual advice) doesn't fit this
-# repo — every real contributor is an outside, first-time contributor by
-# design (see CONTRIBUTING.md), and there's no maintainer bandwidth to
-# hand-label every PR at event volume, so that would just turn ai-review
-# off for everyone it exists for. Instead, ai-review only runs on
-# `opened` (see its `if:` below) — exactly one review per PR, period,
-# regardless of how many times it's pushed to or closed/reopened after
-# that. scope-check stays on all three events since it's free and
-# deterministic, and should re-check scope on every push.
+# Note: `pull_request` runs the workflow file from the PR itself. Review any
+# change under .github/ before trusting a green scope-check.
 
 on:
-  pull_request_target:
-    types: [opened, synchronize, reopened]
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
 
-# Explicit deny-by-default at the workflow level — each job below grants
-# only the specific permissions it actually needs. Flagged by zizmor
-# (excessive-permissions) when this was missing, since without it the
-# GITHUB_TOKEN falls back to whatever the repo's default permissions are.
 permissions: {}
-
-env:
-  GEMINI_MODEL: gemini-flash-lite-latest
 
 jobs:
   scope-check:
@@ -62,7 +25,7 @@ jobs:
     if: github.actor != 'dependabot[bot]'
     runs-on: ubuntu-latest
     permissions:
-      pull-requests: write
+      pull-requests: read
       contents: read
     steps:
       - uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.0.1
@@ -76,9 +39,7 @@ jobs:
             // Fail closed if the PR is too large for the GitHub API to return all files (max 3000 limit)
             if (files.length !== pr.changed_files) {
               const msg = 'The GitHub API only returned ' + files.length + ' out of ' + pr.changed_files + ' changed files (API limit is 3000). Scope check cannot run safely; please review manually.';
-              await github.rest.issues.createComment({
-                ...context.repo, issue_number: pr.number, body: '❌ **Scope check skipped**: ' + msg,
-              });
+              await core.summary.addRaw('❌ **Scope check skipped**: ' + msg).write();
               core.setFailed(msg);
               return;
             }
@@ -91,11 +52,7 @@ jobs:
               f => f.filename === 'src/tools/categories.ts' && f.status === 'added'
             );
             if (addsCategoryRegistry) {
-              await github.rest.issues.createComment({
-                ...context.repo,
-                issue_number: pr.number,
-                body: '✅ **Scope check passed** — this PR introduces `src/tools/categories.ts` as a cross-cutting category migration.',
-              });
+              await core.summary.addRaw('✅ **Scope check passed** — this PR introduces `src/tools/categories.ts` as a cross-cutting category migration.').write();
               return;
             }
 
@@ -278,191 +235,8 @@ jobs:
               body = '❌ **Scope check failed**:\n' + violations.map(v => '- ' + v).join('\n') + '\n\nSee [`docs/ADDING_A_TOOL.md`](' + repoUrl + '/blob/main/docs/ADDING_A_TOOL.md) — a tool PR should only touch its own folder plus, for new tools, one added registry entry.';
             }
 
-            await github.rest.issues.createComment({
-              ...context.repo, issue_number: pr.number, body,
-            });
+            await core.summary.addRaw(body).write();
 
             if (violations.length > 0) {
               core.setFailed(violations.join(' | '));
             }
-
-  ai-review:
-    name: ai-review
-    # Dependabot bumps get nothing useful from an AI review. Restricted to
-    # `opened` only (see the note at the top of this file): `synchronize`
-    # would let a fork author rack up Gemini calls just by pushing commits
-    # repeatedly, and `reopened` would let the same happen by repeatedly
-    # closing/reopening the PR. `opened` gives exactly one review per PR.
-    if: github.actor != 'dependabot[bot]' && github.event.action == 'opened'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      issues: read
-      pull-requests: write
-    steps:
-      # No actions/checkout here on purpose: this job never reads from the
-      # local filesystem or runs any PR code — it only calls read-only
-      # GitHub REST APIs for the diff/issue text below. That's what keeps
-      # pull_request_target safe for this job (see the note at the top of
-      # this file) — there's nothing from the PR branch to execute.
-      #
-      # continue-on-error: this job is advisory only and should never show
-      # as a failing check — but an uncaught error (a network blip on the
-      # `fetch` call, a Gemini rate limit, a transient GitHub API error)
-      # would otherwise fail the step, and therefore the job, contradicting
-      # that. This keeps it non-blocking even if the call inside errors out.
-      - uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.0.1
-        continue-on-error: true
-        env:
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-        with:
-          script: |
-            const pr = context.payload.pull_request;
-
-            if (!process.env.GEMINI_API_KEY) {
-              await github.rest.issues.createComment({
-                ...context.repo, issue_number: pr.number,
-                body: "_(AI review is temporarily unavailable — CI and scope-check results above are still valid, this PR may just need a manual look too.)_",
-              });
-              return;
-            }
-
-            const files = await github.paginate(github.rest.pulls.listFiles, {
-              ...context.repo, pull_number: pr.number, per_page: 100,
-            });
-            // Gemini Flash-Lite has a very large context window, so these limits are
-            // generous. They only exist to keep one runaway PR (lockfile, generated
-            // file) from swamping the prompt. Anything that does get cut is cut at a
-            // line boundary and clearly marked, so the model can't mistake the cut
-            // for a real syntax error in the author's code.
-            const MAX_PATCH_CHARS = 20000;
-            const MAX_TOTAL_CHARS = 100000;
-            const MAX_LISTED_FILES = 20;
-            const MAX_FILENAME_CHARS = 200;
-            const formatFileList = (names, formatName, separator) => {
-              const listed = names.slice(0, MAX_LISTED_FILES).map(name => {
-                const displayName = name.length > MAX_FILENAME_CHARS
-                  ? name.slice(0, MAX_FILENAME_CHARS - 1) + '…'
-                  : name;
-                return formatName(displayName);
-              });
-              if (names.length > MAX_LISTED_FILES) {
-                listed.push('… and ' + (names.length - MAX_LISTED_FILES) + ' more files');
-              }
-              return listed.join(separator);
-            };
-            const diffParts = [];
-            const clippedFiles = [];
-            let totalChars = 0;
-            const omittedFiles = [];
-            const omittedLockfiles = [];
-            const missingPatchFiles = [];
-            for (const f of files) {
-              let clipped = false;
-              let patch = f.patch || '(binary file, or too large for GitHub to provide a text diff)';
-              const isLockfile = /(^|\/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml)$/.test(f.filename);
-              if (isLockfile) {
-                omittedLockfiles.push(f.filename);
-                patch = '(lockfile — contents omitted on purpose; dependency changes show up in package.json)';
-              } else if (!f.patch) {
-                missingPatchFiles.push(f.filename);
-              } else if (patch.length > MAX_PATCH_CHARS) {
-                // Cut at a line boundary and say so explicitly.
-                const cut = patch.lastIndexOf('\n', MAX_PATCH_CHARS);
-                patch = patch.slice(0, cut > 0 ? cut : MAX_PATCH_CHARS) +
-                  '\n[excerpt ends here — the rest of this file\'s diff was left out for length only]';
-                clipped = true;
-              }
-              const part = `--- ${f.filename} (+${f.additions}/-${f.deletions}) ---\n${patch}`;
-              if (totalChars + part.length > MAX_TOTAL_CHARS) {
-                omittedFiles.push(f.filename);
-                continue;
-              }
-              if (clipped) clippedFiles.push(f.filename);
-              diffParts.push(part);
-              totalChars += part.length;
-            }
-            if (omittedFiles.length) {
-              diffParts.push('Files omitted for total diff length (contents not shown):\n' +
-                formatFileList(omittedFiles, n => '- ' + n, '\n'));
-            }
-            const diffSummary = diffParts.join('\n\n');
-            const sizeNote = (clippedFiles.length || omittedFiles.length)
-              ? 'Large diff: ' +
-                (clippedFiles.length ? 'partial excerpts of ' + formatFileList(clippedFiles, n => '`' + n + '`', ', ') : '') +
-                (clippedFiles.length && omittedFiles.length ? ' and ' : '') +
-                (omittedFiles.length ? 'files not shown to the reviewer: ' + formatFileList(omittedFiles, n => '`' + n + '`', ', ') : '') +
-                ' — worth a manual look.'
-              : '';
-            const lockfileNote = omittedLockfiles.length
-              ? 'Lockfile contents omitted: ' + formatFileList(omittedLockfiles, n => '`' + n + '`', ', ') +
-                ' — worth a manual look.'
-              : '';
-            const missingPatchNote = missingPatchFiles.length
-              ? 'GitHub did not provide a text diff for: ' + formatFileList(missingPatchFiles, n => '`' + n + '`', ', ') +
-                ' — please review these files manually.'
-              : '';
-            const truncationNote = [sizeNote, lockfileNote, missingPatchNote].filter(Boolean).join(' ');
-
-            const prBody = pr.body || '';
-            const issueMatch = prBody.match(/\b(?:closes|fixes|resolves)\s+#(\d+)/i);
-            let issueContext = '(no linked issue found in the PR description — ask the author to add "Closes #N")';
-            if (issueMatch) {
-              try {
-                const { data: linkedIssue } = await github.rest.issues.get({
-                  ...context.repo, issue_number: Number(issueMatch[1]),
-                });
-                issueContext = `Issue #${linkedIssue.number}: ${linkedIssue.title}\n${linkedIssue.body || ''}`.slice(0, 3000);
-              } catch (e) { /* issue not found, keep default message */ }
-            }
-
-            // Built as an array of lines (not an indented template literal) so the
-            // YAML file's own indentation never leaks into the actual prompt text
-            // sent to Gemini.
-            const prompt = [
-              `You are reviewing a pull request on DevCrate, an open-source`,
-              `collection of small developer utility tools (one tool per folder under`,
-              `src/tools/). A separate automated check already verified this PR's file`,
-              `scope — don't repeat that. This review is ADVISORY ONLY: a human maintainer`,
-              `reads it and decides whether to merge, nothing merges automatically.`,
-              ``,
-              `The DIFF below is shown to you in full except where a file is explicitly marked`,
-              `as an excerpt or omitted. Those markers are added by the tooling purely to`,
-              `limit prompt size — they are NOT part of the author's code. Never report a`,
-              `cut-off, truncated, or incomplete diff as a problem, and never speculate about`,
-              `code you cannot see. Only comment on what is actually visible.`,
-              ``,
-              `Focus on:`,
-              `1. Does the implementation actually satisfy what the linked issue asked for?`,
-              `2. Is it reasonably correct and complete (not a stub, no obvious bugs)?`,
-              `3. Anything specific a human reviewer should double-check before merging?`,
-              ``,
-              `LINKED ISSUE:`,
-              issueContext,
-              ``,
-              `DIFF:`,
-              diffSummary,
-              ``,
-              `Write a short review, under 200 words: a 1-2 sentence summary, then a short`,
-              `bullet list of anything worth double-checking (or say "Nothing stood out" if`,
-              `it looks solid).`,
-            ].join('\n');
-
-            const res = await fetch(
-              `https://generativelanguage.googleapis.com/v1beta/models/${process.env.GEMINI_MODEL}:generateContent?key=${process.env.GEMINI_API_KEY}`,
-              {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }),
-              }
-            );
-            const data = await res.json();
-            const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-
-            await github.rest.issues.createComment({
-              ...context.repo, issue_number: pr.number,
-              body: text
-                ? `### 🤖 AI Review (advisory — not a merge gate)\n\n${text}${truncationNote ? '\n\n_' + truncationNote + '_' : ''}`
-                : `_(AI review call failed or returned nothing — please review this PR manually. Raw response: ${JSON.stringify(data).slice(0, 300)})_`,
-            });
-            // Intentionally never calls core.setFailed — this job is informational only.

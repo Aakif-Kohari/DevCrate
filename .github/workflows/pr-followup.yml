@@ -1,0 +1,447 @@
+name: PR Follow-up
+
+# Everything on a PR that needs a write token or secrets. `workflow_run` runs
+# this file from the default branch, so a PR cannot change it. It never checks
+# out or executes PR code.
+
+on:
+  workflow_run:
+    workflows: ['PR Checks — Scope + AI Review', 'PR Closed']
+    types: [completed]
+
+permissions: {}
+
+concurrency:
+  group: pr-followup-${{ github.event.workflow_run.head_repository.full_name }}-${{ github.event.workflow_run.head_branch }}
+  cancel-in-progress: false
+
+env:
+  GEMINI_MODEL: gemini-flash-lite-latest
+
+jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+    outputs:
+      number: ${{ steps.find.outputs.number }}
+      first: ${{ steps.find.outputs.first }}
+      merged: ${{ steps.find.outputs.merged }}
+    steps:
+      - id: find
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.0.1
+        with:
+          script: |
+            // workflow_run.pull_requests is empty for fork PRs, so look the PR up.
+            const run = context.payload.workflow_run;
+            // Ignore runs still awaiting approval, cancelled or skipped.
+            if (!['success', 'failure'].includes(run.conclusion)) return;
+            const prs = await github.paginate(github.rest.pulls.list, {
+              ...context.repo, state: 'all', per_page: 100,
+              head: `${run.head_repository.owner.login}:${run.head_branch}`,
+            });
+            const pr = prs.find((p) => p.head.sha === run.head_sha);
+            if (!pr || pr.user.login === 'dependabot[bot]') return;
+
+            if (run.name === 'PR Closed') {
+              if (pr.merged_at) {
+                core.setOutput('number', pr.number);
+                core.setOutput('merged', 'true');
+              }
+              return;
+            }
+
+            // No scope comment from the bot yet means this is the PR's first run.
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              ...context.repo, issue_number: pr.number, per_page: 100,
+            });
+            const seen = comments.some((c) =>
+              c.user.login === 'github-actions[bot]' && c.body.includes('<!-- devcrate:scope -->'));
+            core.setOutput('number', pr.number);
+            core.setOutput('first', String(!seen));
+
+  label:
+    needs: resolve
+    if: github.event.workflow_run.name != 'PR Closed' && needs.resolve.outputs.number != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/labeler@v5
+        with:
+          pr-number: ${{ needs.resolve.outputs.number }}
+          configuration-path: .github/labeler.yml
+
+  setup:
+    needs: resolve
+    if: needs.resolve.outputs.first == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+      contents: read
+    steps:
+      - uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.0.1
+        env:
+          PR_NUMBER: ${{ needs.resolve.outputs.number }}
+        with:
+          script: |
+            const { data: pr } = await github.rest.pulls.get({
+              ...context.repo, pull_number: Number(process.env.PR_NUMBER),
+            });
+            const author = pr.user.login;
+            const owner = context.repo.owner;
+
+            let config = { defaultLabels: [], assignOwner: true, assignAuthor: true };
+            try {
+              const { data } = await github.rest.repos.getContent({
+                ...context.repo,
+                path: '.github/pr-config.json',
+                ref: context.payload.repository.default_branch,
+              });
+              config = { ...config, ...JSON.parse(Buffer.from(data.content, 'base64').toString('utf8')) };
+            } catch (e) {
+              core.warning(`Couldn't read .github/pr-config.json (${e.message}) — using built-in defaults.`);
+            }
+
+            // --- default labels ---
+            const labels = [...new Set(
+              (Array.isArray(config.defaultLabels) ? config.defaultLabels : [])
+                .map((l) => String(l).trim())
+                .filter(Boolean),
+            )];
+            if (labels.length > 0) {
+              const existing = new Set(
+                (await github.paginate(github.rest.issues.listLabelsForRepo, {
+                  ...context.repo, per_page: 100,
+                })).map((l) => l.name.toLowerCase()),
+              );
+              for (const name of labels) {
+                if (existing.has(name.toLowerCase())) continue;
+                try {
+                  await github.rest.issues.createLabel({ ...context.repo, name, color: 'd93f0b' });
+                } catch (e) {
+                  if (e.status !== 422) throw e;
+                  // Another PR setup may have created the label concurrently.
+                  // Confirm it exists before accepting a validation error.
+                  await github.rest.issues.getLabel({ ...context.repo, name });
+                }
+                existing.add(name.toLowerCase());
+              }
+              try {
+                await github.rest.issues.addLabels({
+                  ...context.repo, issue_number: pr.number, labels,
+                });
+              } catch (e) {
+                core.warning(`Couldn't add labels to #${pr.number} (${e.message}).`);
+              }
+            }
+
+            // --- assignees ---
+            // Author assignment is best effort: attempt it when assignAuthor
+            // is enabled, and let GitHub decide whether the author is assignable.
+            // Include the repository owner unless assignOwner is false. Assign
+            // everyone in one call, then read the PR back and report whether
+            // GitHub assigned each requested user.
+            const wanted = new Set();
+            if (config.assignOwner !== false) wanted.add(owner);
+            if (config.assignAuthor !== false) wanted.add(author);
+            if (wanted.size === 0) return;
+
+            try {
+              await github.rest.issues.addAssignees({
+                ...context.repo, issue_number: pr.number, assignees: [...wanted],
+              });
+            } catch (e) {
+              core.warning(`Couldn't assign users to #${pr.number} (${e.message}).`);
+              return;
+            }
+
+            const { data: issue } = await github.rest.issues.get({
+              ...context.repo, issue_number: pr.number,
+            });
+            const assigned = new Set((issue.assignees || []).map((a) => a.login.toLowerCase()));
+            for (const login of wanted) {
+              if (assigned.has(login.toLowerCase())) {
+                core.info(`Assigned ${login} to #${pr.number}.`);
+              } else {
+                core.warning(`GitHub did not assign ${login} to #${pr.number} (user isn't assignable in this repo).`);
+              }
+            }
+
+  welcome:
+    needs: resolve
+    if: needs.resolve.outputs.first == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    steps:
+      - uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.0.1
+        env:
+          PR_NUMBER: ${{ needs.resolve.outputs.number }}
+        with:
+          script: |
+            const number = Number(process.env.PR_NUMBER);
+            const { data: pr } = await github.rest.pulls.get({ ...context.repo, pull_number: number });
+            const all = await github.paginate(github.rest.pulls.list, {
+              ...context.repo, state: 'all', per_page: 100,
+            });
+            if (all.some((p) => p.user.login === pr.user.login && p.number < number)) return;
+            await github.rest.issues.createComment({
+              ...context.repo, issue_number: number,
+              body: [
+                'Thanks for opening your first pull request here — that\'s a big step, welcome! 🎉',
+                'CI and an automated review will run in a few minutes; check back on this PR for the results. If you get stuck on anything, feel free to ask right here.',
+                'And if you\'re enjoying contributing, a ⭐ on the repo goes a long way for a project like this.',
+              ].join('\n\n'),
+            });
+
+  scope-comment:
+    needs: [resolve, welcome]
+    if: >
+      !cancelled() && github.event.workflow_run.name != 'PR Closed' && needs.resolve.outputs.number != '' &&
+      (github.event.workflow_run.conclusion == 'success' || github.event.workflow_run.conclusion == 'failure')
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    steps:
+      - uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.0.1
+        env:
+          PR_NUMBER: ${{ needs.resolve.outputs.number }}
+        with:
+          script: |
+            // Only the conclusion and run URL are used. Nothing the PR run produced
+            // is copied into the comment.
+            const run = context.payload.workflow_run;
+            const issue_number = Number(process.env.PR_NUMBER);
+            const result = run.conclusion === 'success' ? '✅ **Scope check passed**' : '❌ **Scope check failed**';
+            const body = `<!-- devcrate:scope -->\n${result} — [see details](${run.html_url}).`;
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              ...context.repo, issue_number, per_page: 100,
+            });
+            const mine = comments.find((c) =>
+              c.user.login === 'github-actions[bot]' && c.body.includes('<!-- devcrate:scope -->'));
+            if (mine) {
+              await github.rest.issues.updateComment({ ...context.repo, comment_id: mine.id, body });
+            } else {
+              await github.rest.issues.createComment({ ...context.repo, issue_number, body });
+            }
+
+  thank-you:
+    needs: resolve
+    if: needs.resolve.outputs.merged == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    steps:
+      - uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.0.1
+        env:
+          PR_NUMBER: ${{ needs.resolve.outputs.number }}
+        with:
+          script: |
+            const { data: pr } = await github.rest.pulls.get({
+              ...context.repo, pull_number: Number(process.env.PR_NUMBER),
+            });
+            const author = pr.user.login;
+            const repoUrl = `https://github.com/${context.repo.owner}/${context.repo.repo}`;
+
+            // Count this author's previously-merged PRs to tell first-merge apart from repeat contributors.
+            const merged = await github.paginate(github.rest.pulls.list, {
+              ...context.repo, state: 'closed', per_page: 100,
+            });
+            const priorMerges = merged.filter(p => p.user.login === author && p.merged_at && p.number !== pr.number).length;
+
+            const body = priorMerges === 0
+              ? [
+                  `🎉 Merged — and that's your first tool shipped on DevCrate, @${author}!`,
+                  ``,
+                  `Thanks for building this.`,
+                  ``,
+                  `If you enjoyed it, a ⭐ on the repo helps other contributors find the project, and there are plenty more tools open in the [issue list](${repoUrl}/issues) whenever you're up for another.`,
+                ].join('\n')
+              : [
+                  `🎉 Merged — nice work, @${author}, that's ${priorMerges + 1} of these you've shipped now.`,
+                  ``,
+                  `Thanks again for contributing. If DevCrate has been fun to work on, sharing it or dropping a ⭐ helps it reach more first-time contributors too.`,
+                ].join('\n');
+
+            await github.rest.issues.createComment({
+              ...context.repo, issue_number: pr.number, body,
+            });
+
+  ai-review:
+    name: ai-review
+    # Runs once per PR, so repeat pushes can't rack up Gemini calls.
+    needs: resolve
+    if: needs.resolve.outputs.first == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: write
+    steps:
+      # No checkout: only API metadata and diff text are read.
+      #
+      # continue-on-error: this job is advisory only and should never show
+      # as a failing check — but an uncaught error (a network blip on the
+      # `fetch` call, a Gemini rate limit, a transient GitHub API error)
+      # would otherwise fail the step, and therefore the job, contradicting
+      # that. This keeps it non-blocking even if the call inside errors out.
+      - uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.0.1
+        continue-on-error: true
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          PR_NUMBER: ${{ needs.resolve.outputs.number }}
+        with:
+          script: |
+            const { data: pr } = await github.rest.pulls.get({
+              ...context.repo, pull_number: Number(process.env.PR_NUMBER),
+            });
+
+            if (!process.env.GEMINI_API_KEY) {
+              await github.rest.issues.createComment({
+                ...context.repo, issue_number: pr.number,
+                body: "_(AI review is temporarily unavailable — CI and scope-check results above are still valid, this PR may just need a manual look too.)_",
+              });
+              return;
+            }
+
+            const files = await github.paginate(github.rest.pulls.listFiles, {
+              ...context.repo, pull_number: pr.number, per_page: 100,
+            });
+            // Gemini Flash-Lite has a very large context window, so these limits are
+            // generous. They only exist to keep one runaway PR (lockfile, generated
+            // file) from swamping the prompt. Anything that does get cut is cut at a
+            // line boundary and clearly marked, so the model can't mistake the cut
+            // for a real syntax error in the author's code.
+            const MAX_PATCH_CHARS = 20000;
+            const MAX_TOTAL_CHARS = 100000;
+            const MAX_LISTED_FILES = 20;
+            const MAX_FILENAME_CHARS = 200;
+            const formatFileList = (names, formatName, separator) => {
+              const listed = names.slice(0, MAX_LISTED_FILES).map(name => {
+                const displayName = name.length > MAX_FILENAME_CHARS
+                  ? name.slice(0, MAX_FILENAME_CHARS - 1) + '…'
+                  : name;
+                return formatName(displayName);
+              });
+              if (names.length > MAX_LISTED_FILES) {
+                listed.push('… and ' + (names.length - MAX_LISTED_FILES) + ' more files');
+              }
+              return listed.join(separator);
+            };
+            const diffParts = [];
+            const clippedFiles = [];
+            let totalChars = 0;
+            const omittedFiles = [];
+            const omittedLockfiles = [];
+            const missingPatchFiles = [];
+            for (const f of files) {
+              let clipped = false;
+              let patch = f.patch || '(binary file, or too large for GitHub to provide a text diff)';
+              const isLockfile = /(^|\/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml)$/.test(f.filename);
+              if (isLockfile) {
+                omittedLockfiles.push(f.filename);
+                patch = '(lockfile — contents omitted on purpose; dependency changes show up in package.json)';
+              } else if (!f.patch) {
+                missingPatchFiles.push(f.filename);
+              } else if (patch.length > MAX_PATCH_CHARS) {
+                // Cut at a line boundary and say so explicitly.
+                const cut = patch.lastIndexOf('\n', MAX_PATCH_CHARS);
+                patch = patch.slice(0, cut > 0 ? cut : MAX_PATCH_CHARS) +
+                  '\n[excerpt ends here — the rest of this file\'s diff was left out for length only]';
+                clipped = true;
+              }
+              const part = `--- ${f.filename} (+${f.additions}/-${f.deletions}) ---\n${patch}`;
+              if (totalChars + part.length > MAX_TOTAL_CHARS) {
+                omittedFiles.push(f.filename);
+                continue;
+              }
+              if (clipped) clippedFiles.push(f.filename);
+              diffParts.push(part);
+              totalChars += part.length;
+            }
+            if (omittedFiles.length) {
+              diffParts.push('Files omitted for total diff length (contents not shown):\n' +
+                formatFileList(omittedFiles, n => '- ' + n, '\n'));
+            }
+            const diffSummary = diffParts.join('\n\n');
+            const sizeNote = (clippedFiles.length || omittedFiles.length)
+              ? 'Large diff: ' +
+                (clippedFiles.length ? 'partial excerpts of ' + formatFileList(clippedFiles, n => '`' + n + '`', ', ') : '') +
+                (clippedFiles.length && omittedFiles.length ? ' and ' : '') +
+                (omittedFiles.length ? 'files not shown to the reviewer: ' + formatFileList(omittedFiles, n => '`' + n + '`', ', ') : '') +
+                ' — worth a manual look.'
+              : '';
+            const lockfileNote = omittedLockfiles.length
+              ? 'Lockfile contents omitted: ' + formatFileList(omittedLockfiles, n => '`' + n + '`', ', ') +
+                ' — worth a manual look.'
+              : '';
+            const missingPatchNote = missingPatchFiles.length
+              ? 'GitHub did not provide a text diff for: ' + formatFileList(missingPatchFiles, n => '`' + n + '`', ', ') +
+                ' — please review these files manually.'
+              : '';
+            const truncationNote = [sizeNote, lockfileNote, missingPatchNote].filter(Boolean).join(' ');
+
+            const prBody = pr.body || '';
+            const issueMatch = prBody.match(/\b(?:closes|fixes|resolves)\s+#(\d+)/i);
+            let issueContext = '(no linked issue found in the PR description — ask the author to add "Closes #N")';
+            if (issueMatch) {
+              try {
+                const { data: linkedIssue } = await github.rest.issues.get({
+                  ...context.repo, issue_number: Number(issueMatch[1]),
+                });
+                issueContext = `Issue #${linkedIssue.number}: ${linkedIssue.title}\n${linkedIssue.body || ''}`.slice(0, 3000);
+              } catch (e) { /* issue not found, keep default message */ }
+            }
+
+            // Built as an array of lines (not an indented template literal) so the
+            // YAML file's own indentation never leaks into the actual prompt text
+            // sent to Gemini.
+            const prompt = [
+              `You are reviewing a pull request on DevCrate, an open-source`,
+              `collection of small developer utility tools (one tool per folder under`,
+              `src/tools/). A separate automated check already verified this PR's file`,
+              `scope — don't repeat that. This review is ADVISORY ONLY: a human maintainer`,
+              `reads it and decides whether to merge, nothing merges automatically.`,
+              ``,
+              `The DIFF below is shown to you in full except where a file is explicitly marked`,
+              `as an excerpt or omitted. Those markers are added by the tooling purely to`,
+              `limit prompt size — they are NOT part of the author's code. Never report a`,
+              `cut-off, truncated, or incomplete diff as a problem, and never speculate about`,
+              `code you cannot see. Only comment on what is actually visible.`,
+              ``,
+              `Focus on:`,
+              `1. Does the implementation actually satisfy what the linked issue asked for?`,
+              `2. Is it reasonably correct and complete (not a stub, no obvious bugs)?`,
+              `3. Anything specific a human reviewer should double-check before merging?`,
+              ``,
+              `LINKED ISSUE:`,
+              issueContext,
+              ``,
+              `DIFF:`,
+              diffSummary,
+              ``,
+              `Write a short review, under 200 words: a 1-2 sentence summary, then a short`,
+              `bullet list of anything worth double-checking (or say "Nothing stood out" if`,
+              `it looks solid).`,
+            ].join('\n');
+
+            const res = await fetch(
+              `https://generativelanguage.googleapis.com/v1beta/models/${process.env.GEMINI_MODEL}:generateContent?key=${process.env.GEMINI_API_KEY}`,
+              {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }),
+              }
+            );
+            const data = await res.json();
+            const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+
+            await github.rest.issues.createComment({
+              ...context.repo, issue_number: pr.number,
+              body: text
+                ? `### 🤖 AI Review (advisory — not a merge gate)\n\n${text}${truncationNote ? '\n\n_' + truncationNote + '_' : ''}`
+                : `_(AI review call failed or returned nothing — please review this PR manually. Raw response: ${JSON.stringify(data).slice(0, 300)})_`,
+            });
+            // Intentionally never calls core.setFailed — this job is informational only.

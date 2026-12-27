@@ -22,19 +22,17 @@ name: PR Status Labels
 # which may cause the label-update step to fail with a 403 on forks. For same-repo
 # PRs, it works perfectly. The 15-minute cron acts as a safety net for forks.
 #
-# Safe with fork PRs: the PR-triggered run uses pull_request_target (see the
-# note in ai-pr-review.yml), never checks out PR code, and only calls GitHub
-# APIs. Label names, colours and the rules above live in this file.
+# PR changes are picked up when CI and PR Checks finish (workflow_run), never
+# checks out PR code, and only calls GitHub APIs. Label names, colours and the
+# rules above live in this file.
 
 on:
-  pull_request_target:
-    types: [opened, reopened, synchronize, ready_for_review, converted_to_draft]
   pull_request_review:
     types: [submitted, edited, dismissed]
   check_suite:
     types: [completed]
   workflow_run:
-    workflows: [CI]
+    workflows: [CI, 'PR Checks — Scope + AI Review']
     types: [completed]
   push:
     branches: [main]
@@ -89,7 +87,7 @@ jobs:
 
             // Which PRs to evaluate: just the triggering one, or every open one.
             let numbers;
-            if (context.eventName === 'pull_request_target' || context.eventName === 'pull_request_review') {
+            if (context.eventName === 'pull_request_review') {
               numbers = [context.payload.pull_request.number];
             } else {
               const open = await github.paginate(github.rest.pulls.list, {

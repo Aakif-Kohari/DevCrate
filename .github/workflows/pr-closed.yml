@@ -1,0 +1,15 @@
+name: PR Closed
+
+# Signals pr-followup.yml that a PR was closed, so it can thank the author.
+
+on:
+  pull_request:
+    types: [closed]
+
+permissions: {}
+
+jobs:
+  signal:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "PR closed"

@@ -1,0 +1,66 @@
+name: Thank You on Merge
+
+# Thanks the author when a PR is merged. Triggered by the merge commit landing on
+# the default branch, so it runs trusted code with a write token even for fork
+# PRs, and never waits for workflow approval.
+
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: thank-you-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  thank-you:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.0.1
+        with:
+          script: |
+            const { data: associated } = await github.rest.repos.listPullRequestsAssociatedWithCommit({
+              ...context.repo, commit_sha: context.sha,
+            });
+            const pr = associated.find((p) =>
+              p.merged_at && p.base.ref === context.payload.repository.default_branch);
+            // Skip bots (Dependabot, the contributors-list bot) and the maintainer's own PRs.
+            if (!pr || pr.user.type === 'Bot' || pr.user.login === context.repo.owner) return;
+
+            const marker = '<!-- devcrate:thank-you -->';
+            const existing = await github.paginate(github.rest.issues.listComments, {
+              ...context.repo, issue_number: pr.number, per_page: 100,
+            });
+            if (existing.some((c) => c.user?.login === 'github-actions[bot]' && (c.body || '').includes(marker))) return;
+
+            const author = pr.user.login;
+            const repoUrl = `https://github.com/${context.repo.owner}/${context.repo.repo}`;
+
+            // Count this author's previously-merged PRs to tell first-merge apart from repeat contributors.
+            const merged = await github.paginate(github.rest.pulls.list, {
+              ...context.repo, state: 'closed', per_page: 100,
+            });
+            const priorMerges = merged.filter(p => p.user?.login === author && p.merged_at && p.number !== pr.number).length;
+
+            const body = priorMerges === 0
+              ? [
+                  `🎉 Merged — and that's your first tool shipped on DevCrate, @${author}!`,
+                  ``,
+                  `Thanks for building this.`,
+                  ``,
+                  `If you enjoyed it, a ⭐ on the repo helps other contributors find the project, and there are plenty more tools open in the [issue list](${repoUrl}/issues) whenever you're up for another.`,
+                ].join('\n')
+              : [
+                  `🎉 Merged — nice work, @${author}, that's ${priorMerges + 1} of these you've shipped now.`,
+                  ``,
+                  `Thanks again for contributing. If DevCrate has been fun to work on, sharing it or dropping a ⭐ helps it reach more first-time contributors too.`,
+                ].join('\n');
+
+            await github.rest.issues.createComment({
+              ...context.repo, issue_number: pr.number, body: `${marker}\n${body}`,
+            });

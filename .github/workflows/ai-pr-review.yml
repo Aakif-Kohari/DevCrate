@@ -1,4 +1,4 @@
-name: PR Checks — Scope + AI Review
+name: PR Scope Check
 
 # scope-check: deterministic logic, no AI. Verifies the PR only touches one
 # src/tools/<slug>/ folder, with one added registry entry for a new tool.
@@ -8,8 +8,9 @@ name: PR Checks — Scope + AI Review
 # goes to the job summary. Everything that needs write access or secrets
 # (comments, labels, assignees, AI review) is in pr-followup.yml.
 #
-# Note: `pull_request` runs the workflow file from the PR itself. Review any
-# change under .github/ before trusting a green scope-check.
+# Note: `pull_request` runs the workflow file from the PR itself, so a PR that
+# edits .github/ can make this check pass. pr-followup.yml marks any such PR
+# with a warning; review those files before trusting a green scope-check.
 
 on:
   pull_request:

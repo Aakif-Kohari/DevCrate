@@ -2,17 +2,22 @@ name: PR Follow-up
 
 # Everything on a PR that needs a write token or secrets. `workflow_run` runs
 # this file from the default branch, so a PR cannot change it. It never checks
-# out or executes PR code.
+# out or executes PR code, and it never copies text produced by the PR run into
+# a comment (only the run's conclusion and URL).
+#
+# Setup, welcome and AI review each record their own marker, so a failure in
+# one is retried on the next run without repeating the others.
 
 on:
   workflow_run:
-    workflows: ['PR Checks — Scope + AI Review', 'PR Closed']
+    workflows: ['PR Scope Check']
     types: [completed]
 
 permissions: {}
 
 concurrency:
   group: pr-followup-${{ github.event.workflow_run.head_repository.full_name }}-${{ github.event.workflow_run.head_branch }}
+  queue: max
   cancel-in-progress: false
 
 env:
@@ -25,57 +30,63 @@ jobs:
       pull-requests: read
     outputs:
       number: ${{ steps.find.outputs.number }}
-      first: ${{ steps.find.outputs.first }}
-      merged: ${{ steps.find.outputs.merged }}
+      setup_done: ${{ steps.find.outputs.setup_done }}
+      welcome_done: ${{ steps.find.outputs.welcome_done }}
+      review_done: ${{ steps.find.outputs.review_done }}
     steps:
       - id: find
         uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.0.1
         with:
           script: |
-            // workflow_run.pull_requests is empty for fork PRs, so look the PR up.
             const run = context.payload.workflow_run;
-            // Ignore runs still awaiting approval, cancelled or skipped.
+            // Ignore runs that were cancelled, skipped or are waiting for approval.
             if (!['success', 'failure'].includes(run.conclusion)) return;
-            const prs = await github.paginate(github.rest.pulls.list, {
-              ...context.repo, state: 'all', per_page: 100,
+            // The fork may have been deleted after the PR was opened.
+            if (!run.head_repository) return;
+
+            // workflow_run.pull_requests is empty for fork PRs, so find the PR by head
+            // branch. Only an open PR into the default branch whose current head commit
+            // is the one this run tested qualifies, which also drops stale runs.
+            const candidates = await github.paginate(github.rest.pulls.list, {
+              ...context.repo, state: 'open', per_page: 100,
               head: `${run.head_repository.owner.login}:${run.head_branch}`,
             });
-            const pr = prs.find((p) => p.head.sha === run.head_sha);
-            if (!pr || pr.user.login === 'dependabot[bot]') return;
+            const pr = candidates.find((p) =>
+              p.head.sha === run.head_sha &&
+              p.base.ref === context.payload.repository.default_branch);
+            if (!pr || pr.user.type === 'Bot') return;
 
-            if (run.name === 'PR Closed') {
-              if (pr.merged_at) {
-                core.setOutput('number', pr.number);
-                core.setOutput('merged', 'true');
-              }
-              return;
-            }
+            // Same-repo runs list their PRs; if they do, ours must be one of them.
+            const listed = (run.pull_requests || []).map((p) => p.number);
+            if (listed.length > 0 && !listed.includes(pr.number)) return;
 
-            // No scope comment from the bot yet means this is the PR's first run.
             const comments = await github.paginate(github.rest.issues.listComments, {
               ...context.repo, issue_number: pr.number, per_page: 100,
             });
-            const seen = comments.some((c) =>
-              c.user.login === 'github-actions[bot]' && c.body.includes('<!-- devcrate:scope -->'));
-            core.setOutput('number', pr.number);
-            core.setOutput('first', String(!seen));
+            const mine = comments.filter((c) => c.user?.login === 'github-actions[bot]');
+            const has = (marker) => String(mine.some((c) => (c.body || '').includes(marker)));
+
+            core.setOutput('number', String(pr.number));
+            core.setOutput('setup_done', has('<!-- devcrate:setup -->'));
+            core.setOutput('welcome_done', has('<!-- devcrate:welcome -->'));
+            core.setOutput('review_done', has('<!-- devcrate:ai-review -->'));
 
   label:
     needs: resolve
-    if: github.event.workflow_run.name != 'PR Closed' && needs.resolve.outputs.number != ''
+    if: needs.resolve.outputs.number != ''
     runs-on: ubuntu-latest
     permissions:
       contents: read
       pull-requests: write
     steps:
-      - uses: actions/labeler@v5
+      - uses: actions/labeler@8558fd74291d67161a8a78ce36a881fa63b766a9 # v5
         with:
           pr-number: ${{ needs.resolve.outputs.number }}
           configuration-path: .github/labeler.yml
 
   setup:
     needs: resolve
-    if: needs.resolve.outputs.first == 'true'
+    if: needs.resolve.outputs.number != '' && needs.resolve.outputs.setup_done != 'true'
     runs-on: ubuntu-latest
     permissions:
       pull-requests: write
@@ -128,13 +139,9 @@ jobs:
                 }
                 existing.add(name.toLowerCase());
               }
-              try {
-                await github.rest.issues.addLabels({
-                  ...context.repo, issue_number: pr.number, labels,
-                });
-              } catch (e) {
-                core.warning(`Couldn't add labels to #${pr.number} (${e.message}).`);
-              }
+              await github.rest.issues.addLabels({
+                ...context.repo, issue_number: pr.number, labels,
+              });
             }
 
             // --- assignees ---
@@ -148,14 +155,9 @@ jobs:
             if (config.assignAuthor !== false) wanted.add(author);
             if (wanted.size === 0) return;
 
-            try {
-              await github.rest.issues.addAssignees({
-                ...context.repo, issue_number: pr.number, assignees: [...wanted],
-              });
-            } catch (e) {
-              core.warning(`Couldn't assign users to #${pr.number} (${e.message}).`);
-              return;
-            }
+            await github.rest.issues.addAssignees({
+              ...context.repo, issue_number: pr.number, assignees: [...wanted],
+            });
 
             const { data: issue } = await github.rest.issues.get({
               ...context.repo, issue_number: pr.number,
@@ -171,7 +173,7 @@ jobs:
 
   welcome:
     needs: resolve
-    if: needs.resolve.outputs.first == 'true'
+    if: needs.resolve.outputs.number != '' && needs.resolve.outputs.welcome_done != 'true'
     runs-on: ubuntu-latest
     permissions:
       pull-requests: write
@@ -183,6 +185,7 @@ jobs:
           script: |
             const number = Number(process.env.PR_NUMBER);
             const { data: pr } = await github.rest.pulls.get({ ...context.repo, pull_number: number });
+            // Only an author's first PR gets the welcome.
             const all = await github.paginate(github.rest.pulls.list, {
               ...context.repo, state: 'all', per_page: 100,
             });
@@ -190,6 +193,7 @@ jobs:
             await github.rest.issues.createComment({
               ...context.repo, issue_number: number,
               body: [
+                '<!-- devcrate:welcome -->',
                 'Thanks for opening your first pull request here — that\'s a big step, welcome! 🎉',
                 'CI and an automated review will run in a few minutes; check back on this PR for the results. If you get stuck on anything, feel free to ask right here.',
                 'And if you\'re enjoying contributing, a ⭐ on the repo goes a long way for a project like this.',
@@ -197,9 +201,9 @@ jobs:
             });
 
   scope-comment:
-    needs: [resolve, welcome]
+    needs: [resolve, setup, welcome]
     if: >
-      !cancelled() && github.event.workflow_run.name != 'PR Closed' && needs.resolve.outputs.number != '' &&
+      !cancelled() && needs.resolve.outputs.number != '' &&
       (github.event.workflow_run.conclusion == 'success' || github.event.workflow_run.conclusion == 'failure')
     runs-on: ubuntu-latest
     permissions:
@@ -208,73 +212,48 @@ jobs:
       - uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.0.1
         env:
           PR_NUMBER: ${{ needs.resolve.outputs.number }}
+          SETUP_DONE: ${{ needs.resolve.outputs.setup_done == 'true' || needs.setup.result == 'success' }}
         with:
           script: |
-            // Only the conclusion and run URL are used. Nothing the PR run produced
+            // Only the conclusion and the run URL are used. Nothing the PR run produced
             // is copied into the comment.
             const run = context.payload.workflow_run;
             const issue_number = Number(process.env.PR_NUMBER);
-            const result = run.conclusion === 'success' ? '✅ **Scope check passed**' : '❌ **Scope check failed**';
-            const body = `<!-- devcrate:scope -->\n${result} — [see details](${run.html_url}).`;
+            const { data: pr } = await github.rest.pulls.get({ ...context.repo, pull_number: issue_number });
+            const files = await github.paginate(github.rest.pulls.listFiles, {
+              ...context.repo, pull_number: issue_number, per_page: 100,
+            });
+            // The PR run executes the PR's own copy of the workflow, so a PR that edits
+            // .github/ can make it pass. Don't vouch for those.
+            const touchesCi = pr.user.login.toLowerCase() !== context.repo.owner.toLowerCase() &&
+              files.some((f) => f.filename.startsWith('.github/') || (f.previous_filename || '').startsWith('.github/'));
+            const passed = run.conclusion === 'success';
+            const text = touchesCi
+              ? `⚠️ **Scope check unverified** (the run ${passed ? 'passed' : 'failed'}). This PR changes files under \`.github/\`, and the check runs the PR's own copy of the workflow, so a maintainer must review those files before trusting it. [Run details](${run.html_url}).`
+              : `${passed ? '✅ **Scope check passed**' : '❌ **Scope check failed**'} — [see details](${run.html_url}).`;
+            // The setup marker is written only once setup has succeeded.
+            const markers = '<!-- devcrate:scope -->' +
+              (process.env.SETUP_DONE === 'true' ? '\n<!-- devcrate:setup -->' : '');
+            const body = `${markers}\n${text}`;
+
             const comments = await github.paginate(github.rest.issues.listComments, {
               ...context.repo, issue_number, per_page: 100,
             });
             const mine = comments.find((c) =>
-              c.user.login === 'github-actions[bot]' && c.body.includes('<!-- devcrate:scope -->'));
+              c.user?.login === 'github-actions[bot]' && (c.body || '').includes('<!-- devcrate:scope -->'));
             if (mine) {
               await github.rest.issues.updateComment({ ...context.repo, comment_id: mine.id, body });
             } else {
               await github.rest.issues.createComment({ ...context.repo, issue_number, body });
             }
 
-  thank-you:
-    needs: resolve
-    if: needs.resolve.outputs.merged == 'true'
-    runs-on: ubuntu-latest
-    permissions:
-      pull-requests: write
-    steps:
-      - uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.0.1
-        env:
-          PR_NUMBER: ${{ needs.resolve.outputs.number }}
-        with:
-          script: |
-            const { data: pr } = await github.rest.pulls.get({
-              ...context.repo, pull_number: Number(process.env.PR_NUMBER),
-            });
-            const author = pr.user.login;
-            const repoUrl = `https://github.com/${context.repo.owner}/${context.repo.repo}`;
-
-            // Count this author's previously-merged PRs to tell first-merge apart from repeat contributors.
-            const merged = await github.paginate(github.rest.pulls.list, {
-              ...context.repo, state: 'closed', per_page: 100,
-            });
-            const priorMerges = merged.filter(p => p.user.login === author && p.merged_at && p.number !== pr.number).length;
-
-            const body = priorMerges === 0
-              ? [
-                  `🎉 Merged — and that's your first tool shipped on DevCrate, @${author}!`,
-                  ``,
-                  `Thanks for building this.`,
-                  ``,
-                  `If you enjoyed it, a ⭐ on the repo helps other contributors find the project, and there are plenty more tools open in the [issue list](${repoUrl}/issues) whenever you're up for another.`,
-                ].join('\n')
-              : [
-                  `🎉 Merged — nice work, @${author}, that's ${priorMerges + 1} of these you've shipped now.`,
-                  ``,
-                  `Thanks again for contributing. If DevCrate has been fun to work on, sharing it or dropping a ⭐ helps it reach more first-time contributors too.`,
-                ].join('\n');
-
-            await github.rest.issues.createComment({
-              ...context.repo, issue_number: pr.number, body,
-            });
-
   ai-review:
     name: ai-review
     # Runs once per PR, so repeat pushes can't rack up Gemini calls.
     needs: resolve
-    if: needs.resolve.outputs.first == 'true'
+    if: needs.resolve.outputs.number != '' && needs.resolve.outputs.review_done != 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
       issues: read
@@ -301,7 +280,7 @@ jobs:
             if (!process.env.GEMINI_API_KEY) {
               await github.rest.issues.createComment({
                 ...context.repo, issue_number: pr.number,
-                body: "_(AI review is temporarily unavailable — CI and scope-check results above are still valid, this PR may just need a manual look too.)_",
+                body: "<!-- devcrate:ai-review -->\n_(AI review is temporarily unavailable — CI and scope-check results above are still valid, this PR may just need a manual look too.)_",
               });
               return;
             }
@@ -440,8 +419,8 @@ jobs:
 
             await github.rest.issues.createComment({
               ...context.repo, issue_number: pr.number,
-              body: text
-                ? `### 🤖 AI Review (advisory — not a merge gate)\n\n${text}${truncationNote ? '\n\n_' + truncationNote + '_' : ''}`
-                : `_(AI review call failed or returned nothing — please review this PR manually. Raw response: ${JSON.stringify(data).slice(0, 300)})_`,
+              body: '<!-- devcrate:ai-review -->\n' + (text
+                ? `### 🤖 AI Review (advisory — not a merge gate)\n\n${text.replaceAll('<!--', '&lt;!--')}${truncationNote ? '\n\n_' + truncationNote + '_' : ''}`
+                : `_(AI review call failed or returned nothing — please review this PR manually. Raw response: ${JSON.stringify(data).slice(0, 300)})_`),
             });
             // Intentionally never calls core.setFailed — this job is informational only.

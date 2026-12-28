@@ -3,8 +3,8 @@
 This file is picked up automatically by GitHub Copilot Chat and Copilot code
 review (free with a GitHub Student Developer Pack — no extra setup needed
 beyond enabling Copilot on your account and, per PR, requesting it as a
-reviewer). It's a free complement to the automated `scope-check` /
-`ai-review` workflows, not a replacement for them.
+reviewer). It's a free complement to the automated `scope-check`
+and the AI review in `pr-followup.yml`, not a replacement for them.
 
 ## What this project is
 

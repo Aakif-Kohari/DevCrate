@@ -90,9 +90,13 @@ Then on GitHub: open a pull request from `<your-username>/DevCrate:add-jwt-decod
 
 ## 8. Let the checks run
 
-Within a few minutes you'll see `build`, `typecheck`, `test`, `lint`, and `scope-check` — all objective, all required. You'll also see an `ai-review` comment and a Vercel preview link — both informational, not required checks.
+Within a few minutes you'll see `build`, `typecheck`, `test`, `lint`, and `scope-check` — all objective, all required.
 
-If everything passes, the maintainer reviews and merges manually — this isn't an auto-merge repo, so don't worry if it takes a little while after checks go green. If something fails, the bot comments leave specific, actionable feedback — fix and push again to the same branch, no need to open a new PR.
+**First pull request?** GitHub holds workflow runs from first-time contributors until a maintainer clicks "Approve and run workflows", so checks can show "Waiting for approval" for a while. That's normal and nothing is wrong with your PR.
+
+When `scope-check` finishes, a bot comment says whether it passed and links to the run. If it failed, open that run: its **Summary** lists exactly which files are out of scope. A Vercel preview link and, once per PR, an `ai-review` comment follow — both informational, not required.
+
+If everything passes, the maintainer reviews and merges manually — this isn't an auto-merge repo, so don't worry if it takes a little while after checks go green. If something fails, the run summary and the CI logs say what to fix — fix and push again to the same branch, no need to open a new PR.
 
 ### Status labels on your PR
 A bot keeps one status label on every open PR so everyone can see where it stands: `draft`, `merge-conflict` (update your branch from `main`), `changes-requested`, `checks-failing`, `checks-pending`, or `merge-ready` (no conflicts, checks green, nothing outstanding — waiting on the maintainer). The label updates on its own as you push fixes.

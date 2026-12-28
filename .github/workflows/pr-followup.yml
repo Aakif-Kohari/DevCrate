@@ -40,25 +40,42 @@ jobs:
           script: |
             const run = context.payload.workflow_run;
             // Ignore runs that were cancelled, skipped or are waiting for approval.
-            if (!['success', 'failure'].includes(run.conclusion)) return;
+            if (run.event !== 'pull_request' || !['success', 'failure'].includes(run.conclusion)) return;
             // The fork may have been deleted after the PR was opened.
             if (!run.head_repository) return;
 
-            // workflow_run.pull_requests is empty for fork PRs, so find the PR by head
-            // branch. Only an open PR into the default branch whose current head commit
-            // is the one this run tested qualifies, which also drops stale runs.
-            const candidates = await github.paginate(github.rest.pulls.list, {
-              ...context.repo, state: 'open', per_page: 100,
-              head: `${run.head_repository.owner.login}:${run.head_branch}`,
-            });
-            const pr = candidates.find((p) =>
-              p.head.sha === run.head_sha &&
-              p.base.ref === context.payload.repository.default_branch);
-            if (!pr || pr.user.type === 'Bot') return;
+            const repo = context.payload.repository;
+            const matchesHead = (p) =>
+              p.head.repo?.id === run.head_repository.id &&
+              p.head.ref === run.head_branch &&
+              p.head.sha === run.head_sha;
+            const targetsDefault = (p) =>
+              p.base.repo.id === repo.id && p.base.ref === repo.default_branch;
 
-            // Same-repo runs list their PRs; if they do, ours must be one of them.
-            const listed = (run.pull_requests || []).map((p) => p.number);
-            if (listed.length > 0 && !listed.includes(pr.number)) return;
+            const associated = run.pull_requests || [];
+            let pr;
+            if (associated.length > 0) {
+              // Association can return several PRs; never guess which one ran.
+              if (associated.length !== 1 || !matchesHead(associated[0]) ||
+                  !targetsDefault(associated[0])) return;
+              ({ data: pr } = await github.rest.pulls.get({
+                ...context.repo, pull_number: associated[0].number,
+              }));
+            } else {
+              // Fork runs can omit the PR association. Include other bases and closed
+              // PRs so their runs cannot be mistaken for a sibling's open PR.
+              const candidates = await github.paginate(github.rest.pulls.list, {
+                ...context.repo, state: 'all', per_page: 100,
+                head: `${run.head_repository.owner.login}:${run.head_branch}`,
+              });
+              const matches = candidates.filter(matchesHead);
+              if (matches.length !== 1) return;
+              [pr] = matches;
+            }
+
+            // Drop closed, retargeted or stale PRs before any write jobs run.
+            if (pr.state !== 'open' || !matchesHead(pr) || !targetsDefault(pr) ||
+                pr.user.type === 'Bot') return;
 
             const comments = await github.paginate(github.rest.issues.listComments, {
               ...context.repo, issue_number: pr.number, per_page: 100,

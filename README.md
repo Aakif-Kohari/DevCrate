@@ -144,6 +144,13 @@ A ⭐ on the repo genuinely helps — it's how other first-time contributors fin
                     <sub><b>Sanjai Web Designer</b></sub>
                 </a>
             </td>
+            <td align="center">
+                <a href="https://github.com/jeremyjpj0916">
+                    <img src="https://avatars.githubusercontent.com/u/31913027?v=4" width="80;" alt="jeremyjpj0916"/>
+                    <br />
+                    <sub><b>jeremyjpj0916</b></sub>
+                </a>
+            </td>
 		</tr>
 	<tbody>
 </table>

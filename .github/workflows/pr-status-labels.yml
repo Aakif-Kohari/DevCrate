@@ -22,19 +22,17 @@ name: PR Status Labels
 # which may cause the label-update step to fail with a 403 on forks. For same-repo
 # PRs, it works perfectly. The 15-minute cron acts as a safety net for forks.
 #
-# Safe with fork PRs: the PR-triggered run uses pull_request_target (see the
-# note in ai-pr-review.yml), never checks out PR code, and only calls GitHub
-# APIs. Label names, colours and the rules above live in this file.
+# PR changes are picked up when CI and PR Scope Check finish (workflow_run), never
+# checks out PR code, and only calls GitHub APIs. Label names, colours and the
+# rules above live in this file.
 
 on:
-  pull_request_target:
-    types: [opened, reopened, synchronize, ready_for_review, converted_to_draft]
   pull_request_review:
     types: [submitted, edited, dismissed]
   check_suite:
     types: [completed]
   workflow_run:
-    workflows: [CI]
+    workflows: [CI, 'PR Scope Check']
     types: [completed]
   push:
     branches: [main]
@@ -70,6 +68,7 @@ jobs:
               'changes-requested': { color: 'e99695', description: 'A reviewer requested changes' },
               'checks-failing': { color: 'd93f0b', description: 'One or more CI checks are failing' },
               'checks-pending': { color: 'fbca04', description: 'CI checks are running or have not started yet' },
+              'ci-review-needed': { color: '5319e7', description: 'Changes .github/ and needs maintainer approval' },
               'merge-ready': { color: '0e8a16', description: 'No conflicts, checks passing, no changes requested' },
             };
             const MANAGED = Object.keys(LABELS);
@@ -89,7 +88,7 @@ jobs:
 
             // Which PRs to evaluate: just the triggering one, or every open one.
             let numbers;
-            if (context.eventName === 'pull_request_target' || context.eventName === 'pull_request_review') {
+            if (context.eventName === 'pull_request_review') {
               numbers = [context.payload.pull_request.number];
             } else {
               const open = await github.paginate(github.rest.pulls.list, {
@@ -215,7 +214,22 @@ jobs:
               }
               
               if (rollup === 'FAILURE') return 'checks-failing';
-              if (rollup === 'SUCCESS' && node.mergeable === 'MERGEABLE') return 'merge-ready';
+              if (rollup === 'SUCCESS' && node.mergeable === 'MERGEABLE') {
+                // A PR can edit the workflow behind its own scope-check, so green
+                // checks alone don't make a .github/ change merge-ready.
+                const { data: pr } = await github.rest.pulls.get({ ...context.repo, pull_number: number });
+                if (pr.user.type !== 'Bot' && pr.user.login !== context.repo.owner) {
+                  const files = await github.paginate(github.rest.pulls.listFiles, {
+                    ...context.repo, pull_number: number, per_page: 100,
+                  });
+                  const touchesCi = files.some((f) => f.filename.startsWith('.github/') ||
+                    (f.previous_filename || '').startsWith('.github/'));
+                  const approved = reviews.some((r) => r.user?.login === context.repo.owner &&
+                    r.state === 'APPROVED' && r.commit_id === headCommitOid);
+                  if (touchesCi && !approved) return 'ci-review-needed';
+                }
+                return 'merge-ready';
+              }
               return 'checks-pending';
             }
 

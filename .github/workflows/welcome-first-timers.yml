@@ -1,23 +1,20 @@
 name: Welcome First-Timers
 
-# Posts a one-time welcome message on someone's very first issue and
-# their very first PR in this repo.
+# Posts a one-time welcome message on someone's very first issue.
+# The first-PR welcome is in pr-followup.yml.
 
 on:
   issues:
     types: [opened]
-  pull_request_target:
-    types: [opened]
 
 permissions:
   issues: write
-  pull-requests: write
 
 jobs:
   welcome:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/first-interaction@v1
+      - uses: actions/first-interaction@3c71ce730280171fd1cfb57c00c774f8998586f7 # v1
         with:
           repo-token: ${{ secrets.GITHUB_TOKEN }}
           issue-message: >
@@ -34,13 +31,3 @@ jobs:
 
 
             If this project is useful to you, a ⭐ on the repo helps others find it too.
-          pr-message: >
-            Thanks for opening your first pull request here — that's a big step, welcome! 🎉
-
-
-            CI and an automated review will run in a few minutes; check back on this PR for
-            the results. If you get stuck on anything, feel free to ask right here.
-
-
-            And if you're enjoying contributing, a ⭐ on the repo goes a long way for a
-            project like this.

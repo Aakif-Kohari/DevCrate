@@ -39,54 +39,47 @@ jobs:
         with:
           script: |
             const run = context.payload.workflow_run;
-            // Ignore runs that were cancelled, skipped or are waiting for approval.
+            // Ignore anything that is not a finished pull_request run.
             if (run.event !== 'pull_request' || !['success', 'failure'].includes(run.conclusion)) return;
             // The fork may have been deleted after the PR was opened.
             if (!run.head_repository) return;
 
-            const repo = context.payload.repository;
-            const matchesHead = (p) =>
+            // PR Scope Check only runs for PRs into the default branch, and GitHub allows one
+            // open PR per head branch and base, so this matches at most one PR. A moved head
+            // matches none, which drops stale runs.
+            const candidates = await github.paginate(github.rest.pulls.list, {
+              ...context.repo, state: 'open', per_page: 100,
+              head: `${run.head_repository.owner.login}:${run.head_branch}`,
+            });
+            const matches = candidates.filter((p) =>
+              p.head.sha === run.head_sha &&
               p.head.repo?.id === run.head_repository.id &&
-              p.head.ref === run.head_branch &&
-              p.head.sha === run.head_sha;
-            const targetsDefault = (p) =>
-              p.base.repo.id === repo.id && p.base.ref === repo.default_branch;
+              p.base.ref === context.payload.repository.default_branch);
+            if (matches.length !== 1 || matches[0].user.type === 'Bot') return;
+            const pr = matches[0];
 
-            const associated = run.pull_requests || [];
-            let pr;
-            if (associated.length > 0) {
-              // Association can return several PRs; never guess which one ran.
-              if (associated.length !== 1 || !matchesHead(associated[0]) ||
-                  !targetsDefault(associated[0])) return;
-              ({ data: pr } = await github.rest.pulls.get({
-                ...context.repo, pull_number: associated[0].number,
-              }));
-            } else {
-              // Fork runs can omit the PR association. Include other bases and closed
-              // PRs so their runs cannot be mistaken for a sibling's open PR.
-              const candidates = await github.paginate(github.rest.pulls.list, {
-                ...context.repo, state: 'all', per_page: 100,
-                head: `${run.head_repository.owner.login}:${run.head_branch}`,
-              });
-              const matches = candidates.filter(matchesHead);
-              if (matches.length !== 1) return;
-              [pr] = matches;
-            }
-
-            // Drop closed, retargeted or stale PRs before any write jobs run.
-            if (pr.state !== 'open' || !matchesHead(pr) || !targetsDefault(pr) ||
-                pr.user.type === 'Bot') return;
+            // Markers count only in the header lines at the very top of a bot comment, so
+            // quoted text (filenames, model output) can never pose as one.
+            const header = (c) => {
+              if (c.user?.login !== 'github-actions[bot]') return [];
+              const lines = (c.body || '').split('\n').map((l) => l.trim());
+              const end = lines.findIndex((l) => !l.startsWith('<!-- devcrate:'));
+              return end === -1 ? lines : lines.slice(0, end);
+            };
 
             const comments = await github.paginate(github.rest.issues.listComments, {
               ...context.repo, issue_number: pr.number, per_page: 100,
             });
-            const mine = comments.filter((c) => c.user?.login === 'github-actions[bot]');
-            const has = (marker) => String(mine.some((c) => (c.body || '').includes(marker)));
+            const markers = comments.flatMap(header);
+            const has = (name) => markers.includes(`<!-- devcrate:${name} -->`);
+            const attempts = Math.max(0, ...markers.map((m) =>
+              Number(m.match(/^<!-- devcrate:ai-attempts:(\d+) -->$/)?.[1] || 0)));
 
             core.setOutput('number', String(pr.number));
-            core.setOutput('setup_done', has('<!-- devcrate:setup -->'));
-            core.setOutput('welcome_done', has('<!-- devcrate:welcome -->'));
-            core.setOutput('review_done', has('<!-- devcrate:ai-review -->'));
+            core.setOutput('setup_done', String(has('setup')));
+            core.setOutput('welcome_done', String(has('welcome')));
+            // Done after a delivered review, or after three Gemini requests.
+            core.setOutput('review_done', String(has('ai-done') || attempts >= 3));
 
   label:
     needs: resolve
@@ -230,6 +223,7 @@ jobs:
         env:
           PR_NUMBER: ${{ needs.resolve.outputs.number }}
           SETUP_DONE: ${{ needs.resolve.outputs.setup_done == 'true' || needs.setup.result == 'success' }}
+          WELCOME_DONE: ${{ needs.resolve.outputs.welcome_done == 'true' || needs.welcome.result == 'success' }}
         with:
           script: |
             // Only the conclusion and the run URL are used. Nothing the PR run produced
@@ -240,6 +234,14 @@ jobs:
             const files = await github.paginate(github.rest.pulls.listFiles, {
               ...context.repo, pull_number: issue_number, per_page: 100,
             });
+            // Read the PR again after listing files: publish only if it is still the
+            // revision this run tested.
+            const { data: now } = await github.rest.pulls.get({ ...context.repo, pull_number: issue_number });
+            if (now.state !== 'open' || now.head.sha !== run.head_sha ||
+                now.base.ref !== context.payload.repository.default_branch) {
+              core.info('PR changed since this run; leaving the comment to the newer run.');
+              return;
+            }
             // The PR run executes the PR's own copy of the workflow, so a PR that edits
             // .github/ can make it pass. Don't vouch for those.
             const touchesCi = pr.user.login.toLowerCase() !== context.repo.owner.toLowerCase() &&
@@ -248,16 +250,25 @@ jobs:
             const text = touchesCi
               ? `⚠️ **Scope check unverified** (the run ${passed ? 'passed' : 'failed'}). This PR changes files under \`.github/\`, and the check runs the PR's own copy of the workflow, so a maintainer must review those files before trusting it. [Run details](${run.html_url}).`
               : `${passed ? '✅ **Scope check passed**' : '❌ **Scope check failed**'} — [see details](${run.html_url}).`;
-            // The setup marker is written only once setup has succeeded.
-            const markers = '<!-- devcrate:scope -->' +
-              (process.env.SETUP_DONE === 'true' ? '\n<!-- devcrate:setup -->' : '');
-            const body = `${markers}\n${text}`;
+            // Setup and welcome markers are written only once those jobs have succeeded.
+            const markers = ['<!-- devcrate:scope -->'];
+            if (process.env.SETUP_DONE === 'true') markers.push('<!-- devcrate:setup -->');
+            if (process.env.WELCOME_DONE === 'true') markers.push('<!-- devcrate:welcome -->');
+            const body = `${markers.join('\n')}\n${text}`;
+
+            // Markers count only in the header lines at the very top of a bot comment, so
+            // quoted text (filenames, model output) can never pose as one.
+            const header = (c) => {
+              if (c.user?.login !== 'github-actions[bot]') return [];
+              const lines = (c.body || '').split('\n').map((l) => l.trim());
+              const end = lines.findIndex((l) => !l.startsWith('<!-- devcrate:'));
+              return end === -1 ? lines : lines.slice(0, end);
+            };
 
             const comments = await github.paginate(github.rest.issues.listComments, {
               ...context.repo, issue_number, per_page: 100,
             });
-            const mine = comments.find((c) =>
-              c.user?.login === 'github-actions[bot]' && (c.body || '').includes('<!-- devcrate:scope -->'));
+            const mine = comments.find((c) => header(c).includes('<!-- devcrate:scope -->'));
             if (mine) {
               await github.rest.issues.updateComment({ ...context.repo, comment_id: mine.id, body });
             } else {
@@ -266,7 +277,7 @@ jobs:
 
   ai-review:
     name: ai-review
-    # Runs once per PR, so repeat pushes can't rack up Gemini calls.
+    # One delivered review per PR, and never more than three Gemini requests.
     needs: resolve
     if: needs.resolve.outputs.number != '' && needs.resolve.outputs.review_done != 'true'
     runs-on: ubuntu-latest
@@ -294,11 +305,38 @@ jobs:
               ...context.repo, pull_number: Number(process.env.PR_NUMBER),
             });
 
+            // Markers count only in the header lines at the very top of a bot comment, so
+            // quoted text (filenames, model output) can never pose as one.
+            const header = (c) => {
+              if (c.user?.login !== 'github-actions[bot]') return [];
+              const lines = (c.body || '').split('\n').map((l) => l.trim());
+              const end = lines.findIndex((l) => !l.startsWith('<!-- devcrate:'));
+              return end === -1 ? lines : lines.slice(0, end);
+            };
+
+            const thread = await github.paginate(github.rest.issues.listComments, {
+              ...context.repo, issue_number: pr.number, per_page: 100,
+            });
+            const previous = thread.find((c) => header(c).includes('<!-- devcrate:ai-review -->'));
+            const used = Math.max(0, ...(previous ? header(previous) : []).map((m) =>
+              Number(m.match(/^<!-- devcrate:ai-attempts:(\d+) -->$/)?.[1] || 0)));
+            let commentId = previous?.id;
+            const publish = async (markers, text) => {
+              const body = ['<!-- devcrate:ai-review -->', ...markers, text].join('\n');
+              if (commentId) {
+                await github.rest.issues.updateComment({ ...context.repo, comment_id: commentId, body });
+              } else {
+                const { data } = await github.rest.issues.createComment({
+                  ...context.repo, issue_number: pr.number, body,
+                });
+                commentId = data.id;
+              }
+            };
+
             if (!process.env.GEMINI_API_KEY) {
-              await github.rest.issues.createComment({
-                ...context.repo, issue_number: pr.number,
-                body: "<!-- devcrate:ai-review -->\n_(AI review is temporarily unavailable — CI and scope-check results above are still valid, this PR may just need a manual look too.)_",
-              });
+              // No request is made, so no attempt is counted.
+              await publish([`<!-- devcrate:ai-attempts:${used} -->`],
+                '_(AI review is temporarily unavailable — CI and scope-check results above are still valid, this PR may just need a manual look too.)_');
               return;
             }
 
@@ -423,21 +461,35 @@ jobs:
               `it looks solid).`,
             ].join('\n');
 
-            const res = await fetch(
-              `https://generativelanguage.googleapis.com/v1beta/models/${process.env.GEMINI_MODEL}:generateContent?key=${process.env.GEMINI_API_KEY}`,
-              {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }),
-              }
-            );
-            const data = await res.json();
-            const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+            // Record the attempt first, so an interrupted run still counts against the limit.
+            const attempt = used + 1;
+            const counted = `<!-- devcrate:ai-attempts:${attempt} -->`;
+            await publish([counted], '_AI review in progress…_');
 
-            await github.rest.issues.createComment({
-              ...context.repo, issue_number: pr.number,
-              body: '<!-- devcrate:ai-review -->\n' + (text
-                ? `### 🤖 AI Review (advisory — not a merge gate)\n\n${text.replaceAll('<!--', '&lt;!--')}${truncationNote ? '\n\n_' + truncationNote + '_' : ''}`
-                : `_(AI review call failed or returned nothing — please review this PR manually. Raw response: ${JSON.stringify(data).slice(0, 300)})_`),
-            });
+            let data;
+            try {
+              const res = await fetch(
+                `https://generativelanguage.googleapis.com/v1beta/models/${process.env.GEMINI_MODEL}:generateContent?key=${process.env.GEMINI_API_KEY}`,
+                {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }),
+                }
+              );
+              data = await res.json();
+            } catch (e) {
+              data = { error: e.message };
+            }
+            const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+            // Model output and filenames are both untrusted: no HTML comments from either.
+            const safe = (value) => value.replaceAll('<!--', '&lt;!--');
+
+            if (text) {
+              await publish([counted, '<!-- devcrate:ai-done -->'],
+                `### 🤖 AI Review (advisory — not a merge gate)\n\n${safe(text)}${truncationNote ? '\n\n_' + safe(truncationNote) + '_' : ''}`);
+            } else {
+              const next = attempt < 3 ? 'It will retry on the next push.' : 'No more automatic retries.';
+              await publish([counted],
+                `_(AI review failed, attempt ${attempt} of 3. ${next} Please review this PR manually. Raw response: ${safe(JSON.stringify(data).slice(0, 300))})_`);
+            }
             // Intentionally never calls core.setFailed — this job is informational only.

@@ -68,6 +68,7 @@ jobs:
               'changes-requested': { color: 'e99695', description: 'A reviewer requested changes' },
               'checks-failing': { color: 'd93f0b', description: 'One or more CI checks are failing' },
               'checks-pending': { color: 'fbca04', description: 'CI checks are running or have not started yet' },
+              'ci-review-needed': { color: '5319e7', description: 'Changes .github/ and needs maintainer approval' },
               'merge-ready': { color: '0e8a16', description: 'No conflicts, checks passing, no changes requested' },
             };
             const MANAGED = Object.keys(LABELS);
@@ -213,7 +214,22 @@ jobs:
               }
               
               if (rollup === 'FAILURE') return 'checks-failing';
-              if (rollup === 'SUCCESS' && node.mergeable === 'MERGEABLE') return 'merge-ready';
+              if (rollup === 'SUCCESS' && node.mergeable === 'MERGEABLE') {
+                // A PR can edit the workflow behind its own scope-check, so green
+                // checks alone don't make a .github/ change merge-ready.
+                const { data: pr } = await github.rest.pulls.get({ ...context.repo, pull_number: number });
+                if (pr.user.type !== 'Bot' && pr.user.login !== context.repo.owner) {
+                  const files = await github.paginate(github.rest.pulls.listFiles, {
+                    ...context.repo, pull_number: number, per_page: 100,
+                  });
+                  const touchesCi = files.some((f) => f.filename.startsWith('.github/') ||
+                    (f.previous_filename || '').startsWith('.github/'));
+                  const approved = reviews.some((r) => r.user?.login === context.repo.owner &&
+                    r.state === 'APPROVED' && r.commit_id === headCommitOid);
+                  if (touchesCi && !approved) return 'ci-review-needed';
+                }
+                return 'merge-ready';
+              }
               return 'checks-pending';
             }
 
